@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Farma POS | Configuración</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="pos.css">
+</head>
+<body data-page="settings">
+  <div class="app-shell">
+    <aside class="app-sidebar">
+      <div class="brand-box"><img class="brand-logo" src="assets/logo/logo-farmapos.png" alt="Logo Farma POS"><div><strong>Farma POS</strong><span>Sistema comercial</span></div></div>
+      <nav class="app-nav">
+        <a href="dashboard.html"><i class="bi bi-grid-1x2-fill"></i><span>Inicio</span></a>
+        <a href="ventas.html"><i class="bi bi-receipt-cutoff"></i><span>Ventas</span></a>
+        <a href="historico-ventas.html"><i class="bi bi-clock-history"></i><span>Histórico ventas</span></a>
+        <a href="cierre-caja.html"><i class="bi bi-cash-stack"></i><span>Cierre de caja</span></a>
+        <a href="inventario.html"><i class="bi bi-box-seam"></i><span>Inventario</span></a>
+        <a href="clientes.html"><i class="bi bi-people"></i><span>Clientes</span></a>
+        <a href="reportes.html"><i class="bi bi-clipboard-data"></i><span>Reportes</span></a>
+        <a class="active" href="configuracion.html"><i class="bi bi-gear"></i><span>Configuración</span></a>
+      </nav>
+      <div class="sidebar-session">
+        <span>Sesión activa</span>
+        <strong id="sessionUser">Administrador</strong>
+        <small id="sessionLoginAt">--</small>
+      </div>
+    </aside>
+    <main class="app-main">
+      <header class="app-topbar"><div><p class="section-kicker">Configuración</p><h1>Herramientas del sistema</h1></div></header>
+      <section class="two-col-grid">
+        <article class="module-card settings-profile-card">
+          <div class="module-head"><div><h2>Datos de la farmacia</h2><p>Guarda la información principal del negocio en este equipo.</p></div></div>
+          <form id="pharmacyProfileForm" class="settings-form-stack">
+            <div class="settings-form-grid">
+              <label class="settings-field wide"><span>Nombre comercial</span><input id="pharmacyName" type="text" placeholder="Farmacia Central" maxlength="120"></label>
+              <label class="settings-field"><span>NIT / Documento</span><input id="pharmacyNit" type="text" placeholder="900123456-7" maxlength="40"></label>
+              <label class="settings-field"><span>Teléfono</span><input id="pharmacyPhone" type="text" placeholder="3001234567" maxlength="30"></label>
+              <label class="settings-field"><span>Correo</span><input id="pharmacyEmail" type="email" placeholder="contacto@farmacia.com" maxlength="120"></label>
+              <label class="settings-field wide"><span>Dirección</span><input id="pharmacyAddress" type="text" placeholder="Cra 10 # 20-30" maxlength="180"></label>
+              <label class="settings-field"><span>Ciudad</span><input id="pharmacyCity" type="text" placeholder="Bogotá" maxlength="80"></label>
+              <label class="settings-field"><span>Responsable</span><input id="pharmacyManager" type="text" placeholder="Administrador principal" maxlength="120"></label>
+            </div>
+            <div class="settings-form-actions">
+              <p class="settings-form-note" id="pharmacyProfileSummary">Sin datos registrados todavía.</p>
+              <div class="settings-inline-actions">
+                <button class="btn btn-outline-secondary" id="resetPharmacyProfile" type="button">Limpiar</button>
+                <button class="btn btn-brand" type="submit">Guardar datos</button>
+              </div>
+            </div>
+          </form>
+        </article>
+        <article class="module-card">
+          <div class="module-head"><div><h2>Acciones rápidas</h2><p>Operaciones del entorno local.</p></div></div>
+          <div class="settings-grid">
+            <button class="settings-tile" id="printLastTicket" type="button"><i class="bi bi-printer"></i><strong>Último ticket</strong><span>Abre el comprobante más reciente.</span></button>
+            <button class="settings-tile" id="exportData" type="button"><i class="bi bi-download"></i><strong>Exportar datos</strong><span>Descarga ventas, clientes e inventario.</span></button>
+            <button class="settings-tile danger" id="resetData" type="button"><i class="bi bi-arrow-counterclockwise"></i><strong>Restablecer demo</strong><span>Borra los datos guardados localmente.</span></button>
+          </div>
+        </article>
+        <article class="module-card">
+          <div class="module-head"><div><h2>Estado del entorno</h2><p>Parámetros de esta caja.</p></div></div>
+          <div class="stack-list">
+            <div class="status-row"><span>Caja activa</span><strong>Principal</strong></div>
+            <div class="status-row"><span>Persistencia</span><strong>Navegador local + Apps Script</strong></div>
+            <div class="status-row"><span>Método por defecto</span><strong id="settingsPaymentMethod">Efectivo</strong></div>
+            <div class="status-row"><span>Último ticket</span><strong id="settingsLastTicket">Sin ventas</strong></div>
+            <div class="status-row"><span>Estado inventario</span><strong id="inventorySyncStatus">Pendiente</strong></div>
+            <div class="status-row"><span>Última sincronización</span><strong id="inventorySyncAt">Sin sincronizar</strong></div>
+            <div class="status-row"><span>URL inventario</span><strong id="inventorySourceUrl">--</strong></div>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+  <script src="farmapos-data.js"></script>
+</body>
+</html>
