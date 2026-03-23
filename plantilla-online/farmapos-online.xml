@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:o="urn:schemas-microsoft-com:office:office"
+ xmlns:x="urn:schemas-microsoft-com:office:excel"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Styles>
+  <Style ss:ID="Header">
+   <Font ss:Bold="1"/>
+   <Interior ss:Color="#D9EAF7" ss:Pattern="Solid"/>
+  </Style>
+ </Styles>
+ <Worksheet ss:Name="Inventario">
+  <Table>
+   <Row>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">id</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">sku</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">nombre</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">categoria</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">precio</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">stock</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">lote</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">fecha_vencimiento</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">laboratorio</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">codigo_barras</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">descripcion</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">activo</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">1</Data></Cell>
+    <Cell><Data ss:Type="String">FP-001</Data></Cell>
+    <Cell><Data ss:Type="String">Acetaminofen 500 mg</Data></Cell>
+    <Cell><Data ss:Type="String">analgesico</Data></Cell>
+    <Cell><Data ss:Type="Number">8500</Data></Cell>
+    <Cell><Data ss:Type="Number">24</Data></Cell>
+    <Cell><Data ss:Type="String">LOT-001</Data></Cell>
+    <Cell><Data ss:Type="String">2027-12-31</Data></Cell>
+    <Cell><Data ss:Type="String">Genfar</Data></Cell>
+    <Cell><Data ss:Type="String">770000000001</Data></Cell>
+    <Cell><Data ss:Type="String">Tabletas x 100 unidades</Data></Cell>
+    <Cell><Data ss:Type="String">SI</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">2</Data></Cell>
+    <Cell><Data ss:Type="String">FP-002</Data></Cell>
+    <Cell><Data ss:Type="String">Ibuprofeno 400 mg</Data></Cell>
+    <Cell><Data ss:Type="String">analgesico</Data></Cell>
+    <Cell><Data ss:Type="Number">12400</Data></Cell>
+    <Cell><Data ss:Type="Number">18</Data></Cell>
+    <Cell><Data ss:Type="String">LOT-002</Data></Cell>
+    <Cell><Data ss:Type="String">2027-10-15</Data></Cell>
+    <Cell><Data ss:Type="String">MK</Data></Cell>
+    <Cell><Data ss:Type="String">770000000002</Data></Cell>
+    <Cell><Data ss:Type="String">Capsulas blandas x 50</Data></Cell>
+    <Cell><Data ss:Type="String">SI</Data></Cell>
+   </Row>
+  </Table>
+ </Worksheet>
+ <Worksheet ss:Name="Ventas">
+  <Table>
+   <Row>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">id</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">ticket_numero</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">fecha</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">hora</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">cliente_nombre</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">cliente_documento</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">metodo_pago</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">recibido</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">cambio</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">subtotal</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">impuesto</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">total</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">items_json</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">creado_en</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">SALE-001</Data></Cell>
+    <Cell><Data ss:Type="String">T-0001</Data></Cell>
+    <Cell><Data ss:Type="String">2026-03-21</Data></Cell>
+    <Cell><Data ss:Type="String">09:15</Data></Cell>
+    <Cell><Data ss:Type="String">Cliente general</Data></Cell>
+    <Cell><Data ss:Type="String"></Data></Cell>
+    <Cell><Data ss:Type="String">Efectivo</Data></Cell>
+    <Cell><Data ss:Type="Number">20000</Data></Cell>
+    <Cell><Data ss:Type="Number">3000</Data></Cell>
+    <Cell><Data ss:Type="Number">17000</Data></Cell>
+    <Cell><Data ss:Type="Number">0</Data></Cell>
+    <Cell><Data ss:Type="Number">17000</Data></Cell>
+    <Cell><Data ss:Type="String">[{"id":"1","sku":"FP-001","name":"Acetaminofen 500 mg","price":8500,"quantity":2,"subtotal":17000}]</Data></Cell>
+    <Cell><Data ss:Type="String">2026-03-21T09:15:00.000Z</Data></Cell>
+   </Row>
+  </Table>
+ </Worksheet>
+ <Worksheet ss:Name="Usuarios">
+  <Table>
+   <Row>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">Id</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">Nombre</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">Usuario</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">contraseña</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">Estado</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">1</Data></Cell>
+    <Cell><Data ss:Type="String">Administrador Farma POS</Data></Cell>
+    <Cell><Data ss:Type="String">admin</Data></Cell>
+    <Cell><Data ss:Type="String">1234</Data></Cell>
+    <Cell><Data ss:Type="String">ACTIVO</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">2</Data></Cell>
+    <Cell><Data ss:Type="String">Cajero Farma POS</Data></Cell>
+    <Cell><Data ss:Type="String">cajero</Data></Cell>
+    <Cell><Data ss:Type="String">1234</Data></Cell>
+    <Cell><Data ss:Type="String">ACTIVO</Data></Cell>
+   </Row>
+  </Table>
+ </Worksheet>
+</Workbook>

@@ -1,0 +1,2 @@
+id,ticket_numero,fecha,hora,cliente_nombre,cliente_documento,metodo_pago,recibido,cambio,subtotal,impuesto,total,items_json,creado_en
+SALE-001,T-0001,2026-03-21,09:15,Cliente general,,Efectivo,20000,3000,17000,0,17000,"[{""id"":""1"",""sku"":""FP-001"",""name"":""Acetaminofen 500 mg"",""price"":8500,""quantity"":2,""subtotal"":17000}]",2026-03-21T09:15:00.000Z

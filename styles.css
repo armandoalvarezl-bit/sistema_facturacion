@@ -19,16 +19,14 @@ body {
   margin: 0;
   font-family: "Manrope", sans-serif;
   color: var(--fp-text);
-  background:
-    radial-gradient(circle at top left, rgba(13, 138, 106, 0.12), transparent 28%),
-    linear-gradient(180deg, #f7f3ed 0%, #fffdf9 48%, #f5f8f9 100%);
+  background: #f5f1ea;
 }
 
 .top-contact-bar {
   padding: 0.65rem 0;
   font-size: 0.92rem;
   color: #fff;
-  background: linear-gradient(90deg, #ff6a3d, #ff8b45);
+  background: #ff6a3d;
 }
 
 .top-contact-bar a {
@@ -55,7 +53,7 @@ a {
   border-radius: 0.85rem;
   font-weight: 800;
   color: #fff;
-  background: linear-gradient(135deg, var(--fp-primary), #14b88d);
+  background: var(--fp-primary);
 }
 
 .brand-text,
@@ -73,7 +71,7 @@ a {
 
 .btn-brand {
   color: #fff;
-  background: linear-gradient(135deg, var(--fp-primary), #ff8b45);
+  background: var(--fp-primary);
   border: 0;
   box-shadow: 0 12px 24px rgba(255, 106, 61, 0.24);
 }
@@ -81,7 +79,7 @@ a {
 .btn-brand:hover,
 .btn-brand:focus {
   color: #fff;
-  background: linear-gradient(135deg, var(--fp-primary-dark), var(--fp-primary));
+  background: var(--fp-primary-dark);
 }
 
 .hero-section {
@@ -89,9 +87,7 @@ a {
   overflow: hidden;
   padding: 6rem 0 5rem;
   color: #fff;
-  background:
-    radial-gradient(circle at 15% 20%, rgba(242, 181, 68, 0.18), transparent 20%),
-    linear-gradient(135deg, #0c2438 0%, #123957 48%, #ff6a3d 100%);
+  background: #123957;
 }
 
 .hero-section::after {
@@ -226,7 +222,7 @@ a {
 
 .dashboard-primary {
   color: #fff;
-  background: linear-gradient(135deg, #0c2438 0%, #ff6a3d 100%);
+  background: #123957;
 }
 
 .dashboard-card small {
@@ -423,7 +419,7 @@ a {
 .results-panel {
   padding: 2rem;
   border-radius: 1.7rem;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(13, 138, 106, 0.08));
+  background: #f7faf7;
 }
 
 .result-tile {
@@ -450,9 +446,7 @@ a {
 
 .section-contrast {
   color: #fff;
-  background:
-    linear-gradient(135deg, rgba(12, 36, 56, 0.98), rgba(7, 57, 88, 0.94)),
-    linear-gradient(135deg, #102a43, #ff6a3d);
+  background: #102a43;
 }
 
 .section-contrast .custom-box,
@@ -514,7 +508,7 @@ a {
 }
 
 .contact-section {
-  background: linear-gradient(180deg, rgba(13, 138, 106, 0.04), rgba(255, 255, 255, 0.9));
+  background: #f6f9f7;
 }
 
 .testimonial-card {
@@ -533,7 +527,7 @@ a {
   margin-bottom: 1rem;
   border-radius: 1rem;
   color: #fff;
-  background: linear-gradient(135deg, var(--fp-primary), #ff8b45);
+  background: var(--fp-primary);
 }
 
 .testimonial-card p {
@@ -583,12 +577,12 @@ a {
   padding: 2rem;
   border-radius: 1.7rem;
   color: #fff;
-  background: linear-gradient(135deg, #0c2438, #ff6a3d);
+  background: #123957;
 }
 
 .contact-copy {
   color: #fff;
-  background: linear-gradient(135deg, #ff6a3d, #0c2438);
+  background: #ff6a3d;
 }
 
 .contact-info {

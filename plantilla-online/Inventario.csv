@@ -1,0 +1,4 @@
+id,sku,nombre,categoria,precio,stock,lote,fecha_vencimiento,laboratorio,codigo_barras,descripcion,activo
+1,FP-001,Acetaminofen 500 mg,analgesico,8500,24,LOT-001,2027-12-31,Genfar,770000000001,Tabletas x 100 unidades,SI
+2,FP-002,Ibuprofeno 400 mg,analgesico,12400,18,LOT-002,2027-10-15,MK,770000000002,Capsulas blandas x 50,SI
+3,FP-003,Vitamina C 1 g,vitamina,18900,31,LOT-003,2028-03-20,Natures Garden,770000000003,Tabletas efervescentes,SI

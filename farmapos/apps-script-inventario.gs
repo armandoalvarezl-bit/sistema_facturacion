@@ -1,9 +1,14 @@
 var SHEET_NAME = 'Inventario';
 var SALES_SHEET_NAME = 'Ventas';
 var USERS_SHEET_NAME = 'Usuarios';
+var WITHDRAWALS_SHEET_NAME = 'Retiros';
+var SETTINGS_SHEET_NAME = 'Info';
 var REQUIRED_HEADERS = ['id', 'sku', 'nombre', 'categoria', 'precio', 'stock', 'lote', 'fecha_vencimiento', 'laboratorio', 'codigo_barras', 'descripcion', 'activo'];
 var SALES_HEADERS = ['id', 'ticket_numero', 'fecha', 'hora', 'cliente_nombre', 'cliente_documento', 'metodo_pago', 'recibido', 'cambio', 'subtotal', 'impuesto', 'total', 'items_json', 'creado_en'];
 var USER_HEADERS = ['Id', 'Nombre', 'Usuario', 'contraseña', 'Estado'];
+var WITHDRAWALS_HEADERS = ['id', 'retiro_numero', 'fecha', 'hora', 'monto', 'motivo', 'cajero_usuario', 'cajero_nombre', 'supervisor_usuario', 'supervisor_nombre', 'creado_en'];
+var SETTINGS_HEADERS = ['clave', 'valor'];
+var COMPANY_PROFILE_KEYS = ['name', 'nit', 'phone', 'email', 'address', 'city', 'manager', 'logo_url'];
 
 function doGet(e) {
   var mode = getParam_(e, 'mode', 'full');
@@ -31,6 +36,28 @@ function doGet(e) {
         updated_at: new Date().toISOString(),
         total: sales.length,
         sales: sales
+      });
+    }
+
+    if (mode === 'withdrawals') {
+      var withdrawalsSheet = getWithdrawalsSheet_();
+      var withdrawals = readWithdrawalItems_(withdrawalsSheet);
+      return jsonResponse_({
+        ok: true,
+        mode: 'withdrawals',
+        updated_at: new Date().toISOString(),
+        total: withdrawals.length,
+        withdrawals: withdrawals
+      });
+    }
+
+    if (mode === 'company') {
+      var settingsSheet = getSettingsSheet_();
+      return jsonResponse_({
+        ok: true,
+        mode: 'company',
+        updated_at: new Date().toISOString(),
+        profile: readCompanyProfile_(settingsSheet)
       });
     }
 
@@ -73,6 +100,18 @@ function doPost(e) {
       var usersSheet = getUsersSheet_();
       var authResult = authenticateUser_(usersSheet, payload);
       return jsonResponse_(authResult);
+    }
+
+    if (action === 'save_company_profile') {
+      var settingsSheet = getSettingsSheet_();
+      var profile = normalizeCompanyProfile_(payload.profile || payload);
+      var savedProfile = saveCompanyProfile_(settingsSheet, profile);
+      return jsonResponse_({
+        ok: true,
+        action: 'save_company_profile',
+        updated_at: new Date().toISOString(),
+        profile: savedProfile
+      });
     }
 
     if (action === 'decrement_stock') {
@@ -143,6 +182,38 @@ function doPost(e) {
         sale: savedSale,
         total: sales.length,
         sales: sales
+      });
+    }
+
+    if (action === 'register_withdrawal') {
+      var withdrawalsSheet = getWithdrawalsSheet_();
+      var usersSheet = getUsersSheet_();
+      var withdrawal = normalizeIncomingWithdrawal_(payload.withdrawal || payload);
+      var supervisorAuth = authenticateUser_(usersSheet, {
+        username: payload.supervisor_username || payload.supervisorUsername || '',
+        password: payload.supervisor_password || payload.supervisorPassword || ''
+      });
+
+      if (!supervisorAuth.ok || !supervisorAuth.user) {
+        throw new Error('No fue posible validar al supervisor.');
+      }
+
+      if (supervisorAuth.user.role !== 'admin' && supervisorAuth.user.role !== 'supervisor') {
+        throw new Error('Solo un administrador o supervisor puede autorizar retiros.');
+      }
+
+      withdrawal.supervisorUsername = supervisorAuth.user.username;
+      withdrawal.supervisorName = supervisorAuth.user.name;
+
+      var savedWithdrawal = appendWithdrawal_(withdrawalsSheet, withdrawal);
+      var withdrawals = readWithdrawalItems_(withdrawalsSheet);
+      return jsonResponse_({
+        ok: true,
+        action: 'register_withdrawal',
+        updated_at: new Date().toISOString(),
+        withdrawal: savedWithdrawal,
+        total: withdrawals.length,
+        withdrawals: withdrawals
       });
     }
 
@@ -254,6 +325,36 @@ function getUsersSheet_() {
   return sheet;
 }
 
+function getWithdrawalsSheet_() {
+  var spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  if (!spreadsheet) {
+    throw new Error('No se pudo abrir la hoja de cálculo activa.');
+  }
+
+  var sheet = spreadsheet.getSheetByName(WITHDRAWALS_SHEET_NAME);
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(WITHDRAWALS_SHEET_NAME);
+  }
+
+  ensureWithdrawalsHeaders_(sheet);
+  return sheet;
+}
+
+function getSettingsSheet_() {
+  var spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  if (!spreadsheet) {
+    throw new Error('No se pudo abrir la hoja de cálculo activa.');
+  }
+
+  var sheet = spreadsheet.getSheetByName(SETTINGS_SHEET_NAME);
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(SETTINGS_SHEET_NAME);
+  }
+
+  ensureSettingsHeaders_(sheet);
+  return sheet;
+}
+
 function ensureHeaders_(sheet) {
   var lastColumn = Math.max(sheet.getLastColumn(), REQUIRED_HEADERS.length);
   var existingHeaders = lastColumn ? sheet.getRange(1, 1, 1, lastColumn).getValues()[0] : [];
@@ -305,6 +406,40 @@ function ensureUsersHeaders_(sheet) {
   }
 }
 
+function ensureWithdrawalsHeaders_(sheet) {
+  var lastColumn = Math.max(sheet.getLastColumn(), WITHDRAWALS_HEADERS.length);
+  var existingHeaders = lastColumn ? sheet.getRange(1, 1, 1, lastColumn).getValues()[0] : [];
+  var isEmptySheet = sheet.getLastRow() === 0;
+
+  if (isEmptySheet) {
+    sheet.getRange(1, 1, 1, WITHDRAWALS_HEADERS.length).setValues([WITHDRAWALS_HEADERS]);
+    return;
+  }
+
+  for (var i = 0; i < WITHDRAWALS_HEADERS.length; i += 1) {
+    if (String(existingHeaders[i] || '').trim() !== WITHDRAWALS_HEADERS[i]) {
+      throw new Error('La fila de encabezados de retiros no coincide con el formato esperado. Debe ser: ' + WITHDRAWALS_HEADERS.join(', '));
+    }
+  }
+}
+
+function ensureSettingsHeaders_(sheet) {
+  var lastColumn = Math.max(sheet.getLastColumn(), SETTINGS_HEADERS.length);
+  var existingHeaders = lastColumn ? sheet.getRange(1, 1, 1, lastColumn).getValues()[0] : [];
+  var isEmptySheet = sheet.getLastRow() === 0;
+
+  if (isEmptySheet) {
+    sheet.getRange(1, 1, 1, SETTINGS_HEADERS.length).setValues([SETTINGS_HEADERS]);
+    return;
+  }
+
+  for (var i = 0; i < SETTINGS_HEADERS.length; i += 1) {
+    if (String(existingHeaders[i] || '').trim() !== SETTINGS_HEADERS[i]) {
+      throw new Error('La fila de encabezados de configuración no coincide con el formato esperado. Debe ser: ' + SETTINGS_HEADERS.join(', '));
+    }
+  }
+}
+
 function readInventoryItems_(sheet) {
   var values = sheet.getDataRange().getValues();
   if (values.length < 2) return [];
@@ -341,6 +476,25 @@ function readSalesItems_(sheet) {
     })
     .map(function(row) {
       return normalizeStoredSale_(rowToItem_(headers, row));
+    });
+}
+
+function readWithdrawalItems_(sheet) {
+  var values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+
+  var headers = values[0].map(function(header) {
+    return String(header).trim();
+  });
+
+  return values.slice(1)
+    .filter(function(row) {
+      return row.some(function(cell) {
+        return String(cell).trim() !== '';
+      });
+    })
+    .map(function(row) {
+      return normalizeStoredWithdrawal_(rowToItem_(headers, row));
     });
 }
 
@@ -421,6 +575,22 @@ function normalizeStoredSale_(sale) {
   };
 }
 
+function normalizeStoredWithdrawal_(withdrawal) {
+  return {
+    id: String(withdrawal.id || '').trim(),
+    withdrawalNumber: String(withdrawal.retiro_numero || '').trim(),
+    date: normalizeSalesDateValue_(withdrawal.fecha || ''),
+    time: String(withdrawal.hora || '').trim(),
+    amount: Number(withdrawal.monto || 0),
+    reason: String(withdrawal.motivo || '').trim(),
+    cashierUsername: String(withdrawal.cajero_usuario || '').trim(),
+    cashierName: String(withdrawal.cajero_nombre || '').trim(),
+    supervisorUsername: String(withdrawal.supervisor_usuario || '').trim(),
+    supervisorName: String(withdrawal.supervisor_nombre || '').trim(),
+    createdAt: String(withdrawal.creado_en || '').trim()
+  };
+}
+
 function normalizeIncomingSale_(sale) {
   var now = new Date();
   var dateText = normalizeSalesDateValue_(sale.date || '');
@@ -441,6 +611,69 @@ function normalizeIncomingSale_(sale) {
     total: Number(sale.total || 0),
     items: Array.isArray(sale.items) ? sale.items : []
   };
+}
+
+function normalizeIncomingWithdrawal_(withdrawal) {
+  var now = new Date();
+  var dateText = normalizeSalesDateValue_(withdrawal.date || '');
+  var timeText = String(withdrawal.time || '').trim();
+
+  return {
+    id: String(withdrawal.id || Utilities.getUuid()).trim(),
+    withdrawalNumber: String(withdrawal.withdrawalNumber || '').trim(),
+    date: dateText || Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd'),
+    time: timeText || Utilities.formatDate(now, Session.getScriptTimeZone(), 'HH:mm'),
+    amount: Number(withdrawal.amount || 0),
+    reason: String(withdrawal.reason || '').trim(),
+    cashierUsername: String(withdrawal.cashierUsername || '').trim(),
+    cashierName: String(withdrawal.cashierName || '').trim(),
+    supervisorUsername: String(withdrawal.supervisorUsername || '').trim(),
+    supervisorName: String(withdrawal.supervisorName || '').trim(),
+    createdAt: String(withdrawal.createdAt || now.toISOString()).trim()
+  };
+}
+
+function normalizeCompanyProfile_(profile) {
+  return {
+    name: String(profile.name || '').trim(),
+    nit: String(profile.nit || '').trim(),
+    phone: String(profile.phone || '').trim(),
+    email: String(profile.email || '').trim(),
+    address: String(profile.address || '').trim(),
+    city: String(profile.city || '').trim(),
+    manager: String(profile.manager || '').trim(),
+    logo_url: String(profile.logo_url || profile.logoUrl || '').trim()
+  };
+}
+
+function readCompanyProfile_(sheet) {
+  var values = sheet.getDataRange().getValues();
+  var profile = normalizeCompanyProfile_({});
+
+  if (values.length < 2) {
+    return profile;
+  }
+
+  for (var rowIndex = 1; rowIndex < values.length; rowIndex += 1) {
+    var key = String(values[rowIndex][0] || '').trim();
+    if (!key || COMPANY_PROFILE_KEYS.indexOf(key) === -1) continue;
+    profile[key] = String(values[rowIndex][1] || '').trim();
+  }
+
+  return profile;
+}
+
+function saveCompanyProfile_(sheet, profile) {
+  var normalized = normalizeCompanyProfile_(profile);
+  var rows = [SETTINGS_HEADERS];
+
+  COMPANY_PROFILE_KEYS.forEach(function(key) {
+    rows.push([key, normalized[key] || '']);
+  });
+
+  sheet.clearContents();
+  sheet.getRange(1, 1, rows.length, SETTINGS_HEADERS.length).setValues(rows);
+  return normalized;
 }
 
 function authenticateUser_(sheet, payload) {
@@ -465,9 +698,9 @@ function authenticateUser_(sheet, payload) {
 
   for (var rowIndex = 1; rowIndex < values.length; rowIndex += 1) {
     var user = rowToItem_(headers, values[rowIndex]);
-    var storedUsername = String(user.Usuario || '').trim().toLowerCase();
-    var storedPassword = String(user['contraseña'] || '').trim();
-    var active = String(user.Estado || 'Activo').trim().toUpperCase();
+    var storedUsername = String(getUserField_(user, ['Usuario', 'usuario', 'USUARIO', 'User', 'user', 'Login', 'login', 'Correo', 'correo', 'Email', 'email']) || '').trim().toLowerCase();
+    var storedPassword = String(getUserField_(user, ['contraseña', 'Contraseña', 'Password', 'password', 'Clave', 'clave']) || '').trim();
+    var active = String(getUserField_(user, ['Estado', 'estado', 'STATUS', 'Status', 'Activo', 'activo']) || 'Activo').trim().toUpperCase();
 
     if (storedUsername !== username) continue;
 
@@ -486,13 +719,42 @@ function authenticateUser_(sheet, payload) {
         id: String(user.Id || '').trim(),
         username: storedUsername,
         name: String(user.Nombre || storedUsername).trim(),
-        role: 'user'
+        role: normalizeUserRole_(getUserRole_(user, storedUsername))
       },
       timestamp: new Date().toISOString()
     };
   }
 
   throw new Error('Usuario no encontrado.');
+}
+
+function getUserField_(user, possibleKeys) {
+  for (var index = 0; index < possibleKeys.length; index += 1) {
+    var key = possibleKeys[index];
+    if (!Object.prototype.hasOwnProperty.call(user, key)) continue;
+    var value = user[key];
+    if (String(value || '').trim()) return value;
+  }
+  return '';
+}
+
+function getUserRole_(user, username) {
+  var value = String(getUserField_(user, ['Rol', 'rol', 'ROLE', 'Perfil', 'perfil', 'Cargo', 'cargo', 'Tipo', 'tipo', 'Tipo usuario', 'tipo usuario', 'TipoUsuario', 'tipo_usuario', 'Permiso', 'permiso', 'Permisos', 'permisos', 'Nivel', 'nivel', 'Administrador', 'administrador', 'Admin', 'admin', 'Acceso', 'acceso']) || '').trim();
+  if (value) return value;
+
+  if (username === 'admin' || username === 'administrador') return 'admin';
+  if (username === 'supervisor') return 'supervisor';
+  return 'cajero';
+}
+
+function normalizeUserRole_(role) {
+  var value = String(role || '').trim().toLowerCase();
+
+  if (!value) return 'cajero';
+  if (value.indexOf('admin') !== -1) return 'admin';
+  if (value.indexOf('super') !== -1) return 'supervisor';
+  if (value.indexOf('caj') !== -1 || value.indexOf('cash') !== -1 || value.indexOf('user') !== -1 || value.indexOf('usuario') !== -1 || value.indexOf('caja') !== -1) return 'cajero';
+  return 'cajero';
 }
 
 function normalizeSalesDateValue_(value) {
@@ -570,6 +832,32 @@ function appendSale_(sheet, sale) {
     normalized.total,
     JSON.stringify(normalized.items),
     createdAt
+  ];
+
+  sheet.appendRow(rowValues);
+  return normalized;
+}
+
+function appendWithdrawal_(sheet, withdrawal) {
+  var values = sheet.getDataRange().getValues();
+  var nextNumber = Math.max(values.length, 1);
+  var normalized = normalizeIncomingWithdrawal_(withdrawal);
+  if (!normalized.withdrawalNumber) {
+    normalized.withdrawalNumber = 'R-' + ('0000' + nextNumber).slice(-4);
+  }
+
+  var rowValues = [
+    normalized.id,
+    normalized.withdrawalNumber,
+    normalized.date,
+    normalized.time,
+    normalized.amount,
+    normalized.reason,
+    normalized.cashierUsername,
+    normalized.cashierName,
+    normalized.supervisorUsername,
+    normalized.supervisorName,
+    normalized.createdAt
   ];
 
   sheet.appendRow(rowValues);
@@ -816,3 +1104,4 @@ function jsonResponse_(payload) {
     .createTextOutput(JSON.stringify(payload))
     .setMimeType(ContentService.MimeType.JSON);
 }
+

@@ -18,12 +18,14 @@
       <nav class="app-nav">
         <a class="active" href="dashboard.html"><i class="bi bi-grid-1x2-fill"></i><span>Inicio</span></a>
         <a href="ventas.html"><i class="bi bi-receipt-cutoff"></i><span>Ventas</span></a>
-        <a href="historico-ventas.html"><i class="bi bi-clock-history"></i><span>Histórico ventas</span></a>
+        <a href="historico-ventas.html"><i class="bi bi-clock-history"></i><span>Historico ventas</span></a>
+        <a href="retiros-caja.html"><i class="bi bi-cash-coin"></i><span>Retiros de caja</span></a>
         <a href="cierre-caja.html"><i class="bi bi-cash-stack"></i><span>Cierre de caja</span></a>
         <a href="inventario.html"><i class="bi bi-box-seam"></i><span>Inventario</span></a>
         <a href="clientes.html"><i class="bi bi-people"></i><span>Clientes</span></a>
         <a href="reportes.html"><i class="bi bi-clipboard-data"></i><span>Reportes</span></a>
-        <a href="configuracion.html"><i class="bi bi-gear"></i><span>Configuración</span></a>
+        <a href="soporte.html"><i class="bi bi-life-preserver"></i><span>Soporte</span></a>
+        <a href="configuracion.html"><i class="bi bi-gear"></i><span>Configuracion</span></a>
       </nav>
     </aside>
     <main class="app-main">
@@ -35,11 +37,15 @@
             <strong id="sessionUser">Administrador</strong>
           </div>
           <div class="session-chip">
+            <span class="session-chip-label">Rol</span>
+            <strong data-session-role="true">Cajero</strong>
+          </div>
+          <div class="session-chip">
             <span class="session-chip-label">Ingreso</span>
             <strong id="sessionLoginAt">--</strong>
           </div>
           <a class="btn btn-brand" href="ventas.html">Ir a ventas</a>
-          <button class="btn btn-outline-secondary" id="logoutButton" type="button">Cerrar sesión</button>
+          <button class="btn btn-outline-secondary" id="logoutButton" type="button">Cerrar sesion</button>
         </div>
       </header>
       <section class="dashboard-pharmacy-banner">
@@ -66,7 +72,7 @@
             <p class="section-kicker text-white-50">Centro de control</p>
             <h2>Opera la farmacia con visibilidad total sobre caja, ventas e inventario</h2>
             <p>
-              Revisa el estado del negocio en segundos, detecta alertas y entra a los módulos
+              Revisa el estado del negocio en segundos, detecta alertas y entra a los modulos
               clave con una estructura pensada para operación diaria.
             </p>
           </div>
@@ -200,3 +206,5 @@
   <script src="farmapos-data.js"></script>
 </body>
 </html>
+
+

@@ -7,15 +7,17 @@ const STORAGE_KEYS = {
   inventorySyncMeta: "farmapos_inventory_sync_meta",
   cashClosures: "farmapos_cash_closures",
   cashClosureDraft: "farmapos_cash_closure_draft",
+  cashWithdrawals: "farmapos_cash_withdrawals",
   pharmacyProfile: "farmapos_pharmacy_profile"
 };
 
 const TAX_RATE = 0.19;
-const INVENTORY_API_URL = "https://script.google.com/macros/s/AKfycbxWdJZjkGGQpcBiQVzanH18tWcfbN2ptQMHFDt-PI6V5fSFo78Qq0BXznFIjVQR2uFB/exec";
+const INVENTORY_API_URL = "https://script.google.com/macros/s/AKfycbzNbrjsE-pKwbSIixUUc9-d1nXwExmCgB7j_rzkW7pPOyVB9rszac3RrEIubV_cXOP9/exec";
 const uiFeedbackState = {
   dialogResolver: null,
   loadingCount: 0
 };
+let salesOpeningPromptShown = false;
 const DEFAULT_DESCRIPTIONS = {
   "Acetaminofén 500 mg": "Tabletas x 100 unidades",
   "Ibuprofeno 400 mg": "Cápsulas blandas x 50",
@@ -57,6 +59,103 @@ function saveCashClosureDraft() {
   localStorage.setItem(STORAGE_KEYS.cashClosureDraft, JSON.stringify(state.cashClosureDraft));
 }
 
+function saveCashWithdrawalsData() {
+  localStorage.removeItem(STORAGE_KEYS.cashWithdrawals);
+}
+
+function getDefaultCashClosureDraft() {
+  return {
+    openingAmount: 0,
+    countedCash: 0,
+    expenses: 0,
+    observations: "",
+    isOpen: false,
+    openedAt: "",
+    openingNumber: "",
+    openingBase: 0
+  };
+}
+
+function normalizeCashClosureDraft(draft) {
+  const base = {
+    ...getDefaultCashClosureDraft(),
+    ...draft
+  };
+
+  const openedDate = normalizeInputDateValue(base.openedAt || "");
+  const today = normalizeInputDateValue(new Date());
+  const isOpenToday = Boolean(base.isOpen && openedDate && openedDate === today);
+
+  if (!isOpenToday) {
+    return getDefaultCashClosureDraft();
+  }
+
+  const openingBase = Number(base.openingBase || base.openingAmount || 0);
+  return {
+    ...base,
+    isOpen: true,
+    openingAmount: openingBase,
+    openingBase,
+    countedCash: Number(base.countedCash || 0),
+    expenses: Math.max(0, Math.min(Number(base.expenses || 0), 450000)),
+    observations: String(base.observations || "").trim(),
+    openedAt: String(base.openedAt || "").trim(),
+    openingNumber: String(base.openingNumber || "").trim()
+  };
+}
+
+function getCashSessionStart() {
+  if (!state.cashClosureDraft.isOpen || !state.cashClosureDraft.openedAt) return null;
+  const openedAt = new Date(state.cashClosureDraft.openedAt);
+  return Number.isNaN(openedAt.getTime()) ? null : openedAt;
+}
+
+function parseTimeToMinutes(timeText) {
+  const text = String(timeText || "").trim().toLowerCase();
+  if (!text) return null;
+
+  const normalized = text
+    .replace(/\./g, "")
+    .replace(/\s+/g, " ")
+    .replace(/a m/g, "am")
+    .replace(/p m/g, "pm");
+  const match = normalized.match(/^(\d{1,2}):(\d{2})(?:\s*(am|pm))?$/);
+  if (!match) return null;
+
+  let hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const period = match[3] || "";
+  if (minutes < 0 || minutes > 59 || hours < 0 || hours > 23) return null;
+
+  if (period === "pm" && hours < 12) hours += 12;
+  if (period === "am" && hours === 12) hours = 0;
+  return hours * 60 + minutes;
+}
+
+function isRecordInCurrentCashSession(dateValue, timeValue) {
+  const sessionStart = getCashSessionStart();
+  if (!sessionStart) return false;
+
+  const recordDate = normalizeInputDateValue(dateValue);
+  if (!recordDate) return false;
+
+  const sessionDate = normalizeInputDateValue(sessionStart);
+  if (recordDate !== sessionDate) return recordDate > sessionDate;
+
+  const sessionMinutes = sessionStart.getHours() * 60 + sessionStart.getMinutes();
+  const recordMinutes = parseTimeToMinutes(timeValue);
+  if (recordMinutes == null) return true;
+  return recordMinutes >= sessionMinutes;
+}
+
+function getCurrentCashSessionSales() {
+  return getActiveSales().filter((sale) => isRecordInCurrentCashSession(sale.date, sale.time));
+}
+
+function getCurrentCashSessionWithdrawals() {
+  return state.cashWithdrawals.filter((withdrawal) => isRecordInCurrentCashSession(withdrawal.date, withdrawal.time));
+}
+
 function getDefaultPharmacyProfile() {
   return {
     name: "",
@@ -65,7 +164,8 @@ function getDefaultPharmacyProfile() {
     email: "",
     address: "",
     city: "",
-    manager: ""
+    manager: "",
+    logoUrl: ""
   };
 }
 
@@ -78,12 +178,19 @@ function normalizePharmacyProfile(profile) {
     email: String(profile?.email || base.email).trim(),
     address: String(profile?.address || base.address).trim(),
     city: String(profile?.city || base.city).trim(),
-    manager: String(profile?.manager || base.manager).trim()
+    manager: String(profile?.manager || base.manager).trim(),
+    logoUrl: String(profile?.logoUrl || profile?.logo_url || base.logoUrl).trim()
   };
 }
 
 function savePharmacyProfile() {
   localStorage.setItem(STORAGE_KEYS.pharmacyProfile, JSON.stringify(state.pharmacyProfile));
+}
+
+function applyRemotePharmacyProfile(profile) {
+  state.pharmacyProfile = normalizePharmacyProfile(profile);
+  savePharmacyProfile();
+  rerenderCurrentPage();
 }
 
 function getTicketPharmacyProfile() {
@@ -94,7 +201,8 @@ function getTicketPharmacyProfile() {
     phone: profile.phone || "",
     email: profile.email || "",
     address: profile.address || "",
-    city: profile.city || ""
+    city: profile.city || "",
+    logoUrl: profile.logoUrl || ""
   };
 }
 
@@ -451,22 +559,38 @@ function normalizeInventoryItem(item, index) {
 
 const initialInventory = [];
 
+function normalizeClientRecord(client) {
+  return {
+    id: String(client?.id || crypto.randomUUID()).trim(),
+    name: String(client?.name || "Cliente general").trim(),
+    document: String(client?.document || "").trim(),
+    phone: String(client?.phone || "").trim(),
+    purchases: Number(client?.purchases || 0),
+    points: Number(client?.points || 0),
+    totalSpent: Number(client?.totalSpent || 0)
+  };
+}
+
+function calculateLoyaltyPointsFromTotal(total) {
+  return Math.max(0, Math.floor(Number(total || 0) / LOYALTY_POINTS_PER_COP));
+}
+
 const initialClients = [
   { id: crypto.randomUUID(), name: "Cliente general", document: "222222222", phone: "", purchases: 0 },
   { id: crypto.randomUUID(), name: "María Gómez", document: "10203040", phone: "3001234567", purchases: 2 }
 ];
 
+const normalizedInitialClients = initialClients.map(normalizeClientRecord);
+
 const state = {
   inventory: loadData(STORAGE_KEYS.inventory, initialInventory),
-  clients: loadData(STORAGE_KEYS.clients, initialClients),
+  clients: loadData(STORAGE_KEYS.clients, normalizedInitialClients).map(normalizeClientRecord),
   sales: loadData(STORAGE_KEYS.sales, []),
   cashClosures: loadData(STORAGE_KEYS.cashClosures, []),
-  cashClosureDraft: loadData(STORAGE_KEYS.cashClosureDraft, {
-    openingAmount: 0,
-    countedCash: 0,
-    expenses: 0,
-    observations: ""
-  }),
+  cashWithdrawals: [],
+  cashClosureDraft: normalizeCashClosureDraft(loadData(STORAGE_KEYS.cashClosureDraft, getDefaultCashClosureDraft())),
+  editingCashClosureId: "",
+  cashClosureEditorBackup: null,
   lastTicketHtml: localStorage.getItem(STORAGE_KEYS.lastTicket) || "",
   cart: new Map(),
   selectedClientId: "",
@@ -477,7 +601,6 @@ const state = {
 };
 
 state.selectedClientId = state.clients[0]?.id || "";
-state.cashClosures = Array.isArray(state.cashClosures) ? state.cashClosures.map(normalizeCashClosureRecord) : [];
 
 const sessionState = loadData(STORAGE_KEYS.session, null);
 
@@ -485,6 +608,79 @@ if (!sessionState?.user) {
   window.location.href = "pos.html";
   throw new Error("Sesión no iniciada.");
 }
+
+function getNormalizedSessionRole() {
+  const username = String(sessionState?.username || "").trim().toLowerCase();
+  let role = String(sessionState?.role || "").trim().toLowerCase();
+
+  if (!role) {
+    role = username === "admin" || username === "supervisor" ? "admin" : "cajero";
+  }
+
+  if (role.includes("admin")) return "admin";
+  if (role.includes("super")) return "supervisor";
+  if (role.includes("caj") || role.includes("cash") || role.includes("user") || role.includes("usuario") || role.includes("caja")) return "cajero";
+  if (role === "admin" || role === "supervisor" || role === "cajero") return role;
+  return "cajero";
+}
+
+function getCurrentPageFileName() {
+  const path = window.location.pathname || "";
+  const parts = path.split("/").filter(Boolean);
+  return (parts.pop() || "dashboard.html").toLowerCase();
+}
+
+function getLinkFileName(href) {
+  if (!href || href.startsWith("#") || href.startsWith("javascript:")) return "";
+  const cleanHref = href.split("#")[0].split("?")[0];
+  const parts = cleanHref.split("/").filter(Boolean);
+  return (parts.pop() || "").toLowerCase();
+}
+
+function getAllowedPagesByRole(role) {
+  if (role === "admin" || role === "supervisor") {
+    return null;
+  }
+
+  return new Set([
+    "dashboard.html",
+    "ventas.html",
+    "historico-ventas.html",
+    "retiros-caja.html",
+    "cierre-caja.html"
+  ]);
+}
+
+function applyRolePermissions() {
+  const role = getNormalizedSessionRole();
+  const allowedPages = getAllowedPagesByRole(role);
+  const currentPage = getCurrentPageFileName();
+
+  if (!allowedPages) {
+    document.body.dataset.userRole = role;
+    return;
+  }
+
+  if (!allowedPages.has(currentPage)) {
+    window.location.href = "dashboard.html";
+    return;
+  }
+
+  document.body.dataset.userRole = role;
+
+  document.querySelectorAll("a[href]").forEach((link) => {
+    const fileName = getLinkFileName(link.getAttribute("href"));
+    if (!fileName || allowedPages.has(fileName)) return;
+
+    const container = link.closest(".shortcut-card, .dashboard-badge") || link;
+    container.style.display = "none";
+  });
+}
+
+state.cashClosures = Array.isArray(state.cashClosures) ? state.cashClosures.map(normalizeCashClosureRecord) : [];
+state.cashWithdrawals = Array.isArray(state.cashWithdrawals) ? state.cashWithdrawals.map(normalizeCashWithdrawalRecord) : [];
+localStorage.removeItem(STORAGE_KEYS.cashWithdrawals);
+saveCashClosureDraft();
 
 function getSelectedClient() {
   return state.clients.find((client) => client.id === state.selectedClientId) || state.clients[0] || null;
@@ -499,16 +695,127 @@ function formatSessionDateTime(iso) {
   })}`;
 }
 
+function getSessionRoleLabel() {
+  const role = getNormalizedSessionRole();
+  if (role === "supervisor") return "Supervisor";
+  if (role === "admin") return "Administrador";
+  return "Cajero";
+}
+
 function renderSessionInfo() {
+  const detectedRole = getSessionRoleLabel();
+  const roleLabel = ["Administrador", "Supervisor", "Cajero"].includes(detectedRole) ? detectedRole : "Cajero";
+
   document.querySelectorAll("#sessionUser").forEach((element) => {
     element.textContent = sessionState.user;
   });
   document.querySelectorAll("#sessionLoginAt").forEach((element) => {
     element.textContent = formatSessionDateTime(sessionState.loginAt);
   });
+  document.querySelectorAll("[data-session-role]").forEach((element) => {
+    element.textContent = roleLabel;
+  });
+
+  document.querySelectorAll(".sidebar-session").forEach((container) => {
+    let roleNode = container.querySelector("[data-session-role-sidebar]");
+    if (!roleNode) {
+      roleNode = document.createElement("small");
+      roleNode.setAttribute("data-session-role-sidebar", "true");
+      container.insertBefore(roleNode, container.querySelector("#sessionLoginAt") || null);
+    }
+    roleNode.textContent = `Rol: ${roleLabel}`;
+  });
+
+  document.querySelectorAll(".dashboard-session-bar").forEach((bar) => {
+    if (bar.querySelector("[data-session-role]")) return;
+
+    const chip = document.createElement("div");
+    chip.className = "session-chip";
+    chip.innerHTML = `
+      <span class="session-chip-label">Rol</span>
+      <strong data-session-role="true">${escapeHtml(roleLabel)}</strong>
+    `;
+
+    const firstAction = bar.querySelector("a.btn, button.btn");
+    if (firstAction) {
+      bar.insertBefore(chip, firstAction);
+    } else {
+      bar.appendChild(chip);
+    }
+  });
+
   document.getElementById("logoutButton")?.addEventListener("click", () => {
     localStorage.removeItem(STORAGE_KEYS.session);
     window.location.href = "pos.html";
+  });
+}
+
+function getBrandLogoSrc() {
+  const profile = normalizePharmacyProfile(state.pharmacyProfile);
+  return profile.logoUrl || "assets/logo/logo-farmapos.png";
+}
+
+function applyBrandLogo() {
+  const logoSrc = getBrandLogoSrc();
+  const pharmacyName = normalizePharmacyProfile(state.pharmacyProfile).name || "Farma POS";
+
+  document.querySelectorAll(".brand-logo").forEach((image) => {
+    image.src = logoSrc;
+    image.alt = `Logo ${pharmacyName}`;
+  });
+
+  const preview = document.getElementById("pharmacyLogoPreview");
+  if (preview) {
+    preview.src = logoSrc;
+    preview.alt = `Vista previa del logo de ${pharmacyName}`;
+  }
+}
+
+function readImageFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("No fue posible leer el archivo del logo."));
+    reader.onload = () => {
+      const source = String(reader.result || "");
+      const image = new Image();
+
+      image.onerror = () => reject(new Error("No fue posible procesar el logo seleccionado."));
+      image.onload = () => {
+        const maxSize = 320;
+        const ratio = Math.min(1, maxSize / Math.max(image.width || 1, image.height || 1));
+        const width = Math.max(1, Math.round((image.width || 1) * ratio));
+        const height = Math.max(1, Math.round((image.height || 1) * ratio));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+
+        const context = canvas.getContext("2d");
+        if (!context) {
+          reject(new Error("No fue posible preparar el logo para guardarlo."));
+          return;
+        }
+
+        context.clearRect(0, 0, width, height);
+        context.drawImage(image, 0, 0, width, height);
+
+        let output = canvas.toDataURL("image/png");
+        if (output.length > 350000) {
+          output = canvas.toDataURL("image/jpeg", 0.82);
+        }
+        if (output.length > 350000) {
+          output = canvas.toDataURL("image/jpeg", 0.72);
+        }
+        if (output.length > 350000) {
+          reject(new Error("El logo sigue siendo demasiado pesado. Usa una imagen mas liviana, idealmente menor a 300 KB."));
+          return;
+        }
+
+        resolve(output);
+      };
+
+      image.src = source;
+    };
+    reader.readAsDataURL(file);
   });
 }
 
@@ -634,16 +941,17 @@ function buildSalesReportHtml(period = state.reportPeriod || "day") {
 
 function buildCashClosureModel() {
   const today = normalizeInputDateValue(new Date());
-  const todaySales = state.sales.filter((sale) => normalizeInputDateValue(sale.date) === today);
+  const todaySales = getCurrentCashSessionSales().filter((sale) => normalizeInputDateValue(sale.date) === today);
   const cashSales = todaySales.filter((sale) => sale.paymentMethod === "Efectivo").reduce((sum, sale) => sum + sale.total, 0);
   const cardSales = todaySales.filter((sale) => sale.paymentMethod === "Tarjeta").reduce((sum, sale) => sum + sale.total, 0);
   const transferSales = todaySales.filter((sale) => sale.paymentMethod === "Transferencia").reduce((sum, sale) => sum + sale.total, 0);
   const totalSales = todaySales.reduce((sum, sale) => sum + sale.total, 0);
   const units = todaySales.reduce((sum, sale) => sum + sale.items.reduce((acc, item) => acc + item.quantity, 0), 0);
-  const openingAmount = Number(state.cashClosureDraft.openingAmount || 0);
+  const withdrawalsTotal = getTodayCashWithdrawalsTotal();
+  const openingAmount = Number(state.cashClosureDraft.openingBase || state.cashClosureDraft.openingAmount || 0);
   const countedCash = Number(state.cashClosureDraft.countedCash || 0);
-  const expenses = Number(state.cashClosureDraft.expenses || 0);
-  const expectedDrawer = openingAmount + cashSales - expenses;
+  const expenses = Math.max(0, Math.min(Number(state.cashClosureDraft.expenses || 0), 450000));
+  const expectedDrawer = openingAmount + cashSales - withdrawalsTotal - expenses;
   const difference = countedCash - expectedDrawer;
 
   return {
@@ -655,6 +963,7 @@ function buildCashClosureModel() {
     transactions: todaySales.length,
     openingAmount,
     countedCash,
+    withdrawalsTotal,
     expenses,
     cashSales,
     cardSales,
@@ -665,18 +974,107 @@ function buildCashClosureModel() {
   };
 }
 
+function getCashDrawerStatusLabel() {
+  if (!state.cashClosureDraft.isOpen) return "Caja cerrada";
+  const openingAmount = Number(state.cashClosureDraft.openingBase || state.cashClosureDraft.openingAmount || 0);
+  const openedAt = state.cashClosureDraft.openedAt ? formatSessionDateTime(state.cashClosureDraft.openedAt) : "--";
+  return `Caja abierta · Base ${formatCurrency(openingAmount)} · ${openedAt}`;
+}
+
+function isCashDrawerOpen() {
+  return !!state.cashClosureDraft.isOpen;
+}
+
+function getCurrentCashDrawerAmount() {
+  const cashSales = getCurrentCashSessionSales()
+    .filter((sale) => sale.paymentMethod === "Efectivo")
+    .reduce((sum, sale) => sum + sale.total, 0);
+  const openingAmount = Number(state.cashClosureDraft.openingBase || state.cashClosureDraft.openingAmount || 0);
+  const withdrawalsTotal = getTodayCashWithdrawalsTotal();
+  return openingAmount + cashSales - withdrawalsTotal;
+}
+
+function shouldWarnCashWithdrawal() {
+  return state.cashClosureDraft.isOpen && getCurrentCashDrawerAmount() > 450000;
+}
+
+function buildCashOpeningModel() {
+  const openingAmount = Number(state.cashClosureDraft.openingBase || state.cashClosureDraft.openingAmount || 0);
+  return {
+    openingNumber: String(state.cashClosureDraft.openingNumber || `A-${String(state.cashClosures.length + 1).padStart(4, "0")}`).trim(),
+    openedAt: state.cashClosureDraft.openedAt || new Date().toISOString(),
+    openingAmount,
+    user: sessionState.user,
+    pharmacy: normalizePharmacyProfile(state.pharmacyProfile)
+  };
+}
+
+function buildCashOpeningHtml(opening) {
+  const pharmacy = opening.pharmacy || {};
+  const pharmacyMeta = [pharmacy.address, pharmacy.city].filter(Boolean).join(" � ");
+  const pharmacyContact = [pharmacy.phone, pharmacy.email].filter(Boolean).join(" � ");
+  const openingDate = normalizeInputDateValue(opening.openedAt);
+  const openingTime = new Date(opening.openedAt).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+
+  return `
+    <section class="cash-closure-sheet">
+      <header class="cash-closure-head">
+        <div>
+          <p class="cash-closure-kicker">Farma POS</p>
+          <h3>Apertura de caja</h3>
+          <p class="cash-closure-range">${escapeHtml(formatSessionDateTime(opening.openedAt))}</p>
+        </div>
+        <div class="cash-closure-stamp">
+          <span>Comprobante</span>
+          <strong>${escapeHtml(opening.openingNumber)}</strong>
+        </div>
+      </header>
+
+      <section class="cash-closure-summary">
+        <article><span>Base inicial</span><strong>${formatCurrency(opening.openingAmount)}</strong></article>
+        <article><span>Responsable</span><strong>${escapeHtml(opening.user)}</strong></article>
+        <article><span>Fecha</span><strong>${escapeHtml(formatDisplayDate(openingDate))}</strong></article>
+        <article><span>Hora</span><strong>${escapeHtml(openingTime)}</strong></article>
+      </section>
+
+      <section class="cash-closure-breakdown">
+        <div class="cash-closure-section-title">Detalle de apertura</div>
+        <div class="report-breakdown-row"><span>Comprobante</span><strong>${escapeHtml(opening.openingNumber)}</strong></div>
+        <div class="report-breakdown-row"><span>Estado</span><strong>Caja abierta</strong></div>
+        <div class="report-breakdown-row"><span>Turno</span><strong>${escapeHtml(formatDisplayDate(openingDate))} ${escapeHtml(openingTime)}</strong></div>
+      </section>
+
+      <section class="cash-closure-notes">
+        <div class="cash-closure-section-title">Punto de venta</div>
+        <p><strong>${escapeHtml(pharmacy.name || "Farma POS")}</strong></p>
+        <p>${escapeHtml(pharmacy.nit || "NIT no configurado")}</p>
+        <p>${escapeHtml(pharmacyMeta || "Direccion sin configurar")}</p>
+        <p>${escapeHtml(pharmacyContact || "Contacto sin configurar")}</p>
+      </section>
+
+      <section class="cash-closure-notes">
+        <div class="cash-closure-section-title">Observacion</div>
+        <p>Este comprobante confirma la apertura de caja para iniciar la jornada de ventas.</p>
+      </section>
+    </section>
+  `;
+}
 function buildCashClosureHtml(closure) {
   const detailRows = closure.sales.length
     ? closure.sales.map((sale) => `
-        <tr>
-          <td>${escapeHtml(sale.ticketNumber)}</td>
-          <td>${escapeHtml(sale.time || "--")}</td>
-          <td>${escapeHtml(sale.clientName)}</td>
-          <td>${escapeHtml(sale.paymentMethod)}</td>
-          <td>${formatCurrency(sale.total)}</td>
-        </tr>
+        <article class="cash-closure-sale-item">
+          <div class="cash-closure-sale-top">
+            <strong>${escapeHtml(sale.ticketNumber)}</strong>
+            <strong>${formatCurrency(sale.total)}</strong>
+          </div>
+          <div class="cash-closure-sale-meta">
+            <span>${escapeHtml(sale.time || "--")}</span>
+            <span>${escapeHtml(sale.clientName)}</span>
+            <span>${escapeHtml(sale.paymentMethod)}</span>
+          </div>
+        </article>
       `).join("")
-    : `<tr><td colspan="5">No hubo ventas registradas en este corte.</td></tr>`;
+    : `<div class="cash-closure-empty">No hubo ventas registradas en este corte.</div>`;
 
   return `
     <section class="cash-closure-sheet">
@@ -704,24 +1102,14 @@ function buildCashClosureHtml(closure) {
         <div class="report-breakdown-row"><span>Efectivo</span><strong>${formatCurrency(closure.cashSales)}</strong></div>
         <div class="report-breakdown-row"><span>Tarjeta</span><strong>${formatCurrency(closure.cardSales)}</strong></div>
         <div class="report-breakdown-row"><span>Transferencia</span><strong>${formatCurrency(closure.transferSales)}</strong></div>
-        <div class="report-breakdown-row"><span>Gastos / retiros</span><strong>${formatCurrency(closure.expenses)}</strong></div>
+        <div class="report-breakdown-row"><span>Retiros autorizados</span><strong>${formatCurrency(closure.withdrawalsTotal)}</strong></div>
+        <div class="report-breakdown-row"><span>Gastos adicionales</span><strong>${formatCurrency(closure.expenses)}</strong></div>
         <div class="report-breakdown-row"><span>Efectivo contado</span><strong>${formatCurrency(closure.countedCash)}</strong></div>
       </section>
 
       <section class="cash-closure-table-wrap">
         <div class="cash-closure-section-title">Detalle del dia</div>
-        <table class="cash-closure-table">
-          <thead>
-            <tr>
-              <th>Ticket</th>
-              <th>Hora</th>
-              <th>Cliente</th>
-              <th>Pago</th>
-              <th>Total</th>
-            </tr>
-          </thead>
-          <tbody>${detailRows}</tbody>
-        </table>
+        <div class="cash-closure-sales-list">${detailRows}</div>
       </section>
 
       <section class="cash-closure-notes">
@@ -740,8 +1128,119 @@ function persistCashClosure() {
     user: sessionState.user
   }, state.cashClosures.length);
   state.cashClosures.push(next);
+  state.cashClosureDraft = {
+    ...getDefaultCashClosureDraft(),
+    openingAmount: 0,
+    countedCash: 0,
+    expenses: 0,
+    observations: ""
+  };
   saveCashClosureData();
+  saveCashClosureDraft();
   return next;
+}
+
+function getEditingCashClosureRecord() {
+  if (!state.editingCashClosureId) return null;
+  const index = state.cashClosures.findIndex((entry) => entry.id === state.editingCashClosureId);
+  if (index === -1) return null;
+  return normalizeCashClosureRecord(state.cashClosures[index], index);
+}
+
+function getActiveCashClosureModel() {
+  const editingClosure = getEditingCashClosureRecord();
+  if (!editingClosure) {
+    return buildCashClosureModel();
+  }
+
+  const openingAmount = Number(state.cashClosureDraft.openingBase || state.cashClosureDraft.openingAmount || editingClosure.openingAmount || 0);
+  const countedCash = Number(state.cashClosureDraft.countedCash ?? editingClosure.countedCash ?? 0);
+  const expenses = Math.max(0, Math.min(Number(state.cashClosureDraft.expenses ?? editingClosure.expenses ?? 0), 450000));
+  const expectedDrawer = openingAmount + Number(editingClosure.cashSales || 0) - Number(editingClosure.withdrawalsTotal || 0) - expenses;
+
+  return {
+    ...editingClosure,
+    label: formatDisplayDate(editingClosure.date),
+    openingAmount,
+    countedCash,
+    expenses,
+    expectedDrawer,
+    difference: countedCash - expectedDrawer,
+    observations: String(state.cashClosureDraft.observations ?? editingClosure.observations ?? "").trim()
+  };
+}
+
+function startEditingCashClosure(closureId) {
+  const index = state.cashClosures.findIndex((entry) => entry.id === closureId);
+  if (index === -1) return;
+
+  const closure = normalizeCashClosureRecord(state.cashClosures[index], index);
+  if (!state.editingCashClosureId) {
+    state.cashClosureEditorBackup = { ...state.cashClosureDraft };
+  }
+
+  state.editingCashClosureId = closure.id;
+  state.cashClosureDraft = {
+    ...state.cashClosureDraft,
+    openingAmount: closure.openingAmount,
+    openingBase: closure.openingAmount,
+    countedCash: closure.countedCash,
+    expenses: closure.expenses,
+    observations: closure.observations,
+    isOpen: true
+  };
+  saveCashClosureDraft();
+}
+
+function stopEditingCashClosure() {
+  state.editingCashClosureId = "";
+  state.cashClosureDraft = state.cashClosureEditorBackup
+    ? normalizeCashClosureDraft(state.cashClosureEditorBackup)
+    : normalizeCashClosureDraft(state.cashClosureDraft);
+  state.cashClosureEditorBackup = null;
+  saveCashClosureDraft();
+}
+
+function updateExistingCashClosure() {
+  const index = state.cashClosures.findIndex((entry) => entry.id === state.editingCashClosureId);
+  if (index === -1) {
+    throw new Error("No se encontro el cierre que intentas modificar.");
+  }
+
+  const current = normalizeCashClosureRecord(state.cashClosures[index], index);
+  const model = getActiveCashClosureModel();
+  const updated = normalizeCashClosureRecord({
+    ...current,
+    ...model,
+    id: current.id,
+    closureNumber: current.closureNumber,
+    createdAt: current.createdAt,
+    user: current.user
+  }, index);
+
+  state.cashClosures[index] = updated;
+  saveCashClosureData();
+  stopEditingCashClosure();
+  return updated;
+}
+
+function deleteCashClosure(closureId) {
+  const index = state.cashClosures.findIndex((entry) => entry.id === closureId);
+  if (index === -1) {
+    throw new Error("No se encontro el cierre que intentas eliminar.");
+  }
+
+  const removed = normalizeCashClosureRecord(state.cashClosures[index], index);
+  state.cashClosures.splice(index, 1);
+
+  if (state.editingCashClosureId === closureId) {
+    stopEditingCashClosure();
+  } else {
+    saveCashClosureDraft();
+  }
+
+  saveCashClosureData();
+  return removed;
 }
 
 function renderSalesReportPreview() {
@@ -791,13 +1290,17 @@ function openPrintableDocument(title, bodyHtml) {
         .sales-report-kicker, .sales-report-range, .sales-report-stamp span, .cash-closure-kicker, .cash-closure-range, .cash-closure-stamp span { margin: 0; color: var(--muted); }
         .sales-report-head h3, .sales-report-stamp strong, .cash-closure-head h3, .cash-closure-stamp strong { margin: 4px 0 0; }
         .sales-report-stamp, .cash-closure-stamp { text-align: right; }
-        .sales-report-summary, .cash-closure-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-        .sales-report-summary article, .sales-report-breakdown, .cash-closure-summary article, .cash-closure-breakdown, .cash-closure-notes { padding: 14px; border-radius: 16px; background: var(--soft); }
+        .sales-report-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+        .cash-closure-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .sales-report-summary article, .sales-report-breakdown, .cash-closure-summary article, .cash-closure-breakdown, .cash-closure-notes { min-width: 0; padding: 14px; border-radius: 16px; background: var(--soft); }
         .sales-report-summary span, .sales-report-breakdown span, .cash-closure-summary span { display: block; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
-        .sales-report-summary strong, .cash-closure-summary strong { display: block; margin-top: 6px; font-size: 20px; }
+        .sales-report-summary strong, .cash-closure-summary strong { display: block; margin-top: 6px; font-size: 20px; line-height: 1.2; overflow-wrap: anywhere; word-break: break-word; }
         .sales-report-summary small { color: var(--muted); }
         .sales-report-section-title, .cash-closure-section-title { margin-bottom: 10px; font-weight: 800; }
-        .report-breakdown-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+        .report-breakdown-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; min-width: 0; padding: 8px 0; border-bottom: 1px solid var(--border); }
+        .report-breakdown-row span, .report-breakdown-row strong { min-width: 0; }
+        .report-breakdown-row span { flex: 1 1 auto; }
+        .report-breakdown-row strong { flex: 0 1 42%; text-align: right; line-height: 1.25; overflow-wrap: anywhere; word-break: break-word; }
         .report-breakdown-row:last-child { border-bottom: 0; padding-bottom: 0; }
         .sales-report-table-wrap, .cash-closure-table-wrap { overflow: hidden; border: 1px solid var(--border); border-radius: 18px; }
         .sales-report-table-wrap .sales-report-section-title { padding: 14px 16px 0; }
@@ -805,10 +1308,24 @@ function openPrintableDocument(title, bodyHtml) {
         .sales-report-table th, .sales-report-table td, .cash-closure-table th, .cash-closure-table td { padding: 12px 16px; border-bottom: 1px solid var(--border); text-align: left; font-size: 14px; }
         .sales-report-table th, .cash-closure-table th { background: var(--soft); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
         .sales-report-table tbody tr:last-child td, .cash-closure-table tbody tr:last-child td { border-bottom: 0; }
+        .cash-closure-sales-list { display: grid; gap: 10px; padding: 0 14px 14px; }
+        .cash-closure-sale-item { padding: 10px 12px; border-radius: 14px; background: var(--soft); }
+        .cash-closure-sale-top, .cash-closure-sale-meta { display: flex; justify-content: space-between; gap: 10px; }
+        .cash-closure-sale-top { align-items: baseline; }
+        .cash-closure-sale-top strong:last-child { text-align: right; overflow-wrap: anywhere; word-break: break-word; }
+        .cash-closure-sale-meta { margin-top: 6px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+        .cash-closure-empty { padding: 0 14px 14px; color: var(--muted); }
+        @media (max-width: 640px) {
+          .cash-closure-head { display: grid; gap: 10px; }
+          .cash-closure-stamp { text-align: left; }
+          .cash-closure-summary { grid-template-columns: 1fr; }
+          .report-breakdown-row strong { flex-basis: 48%; }
+        }
         @media print {
           body { padding: 0; background: #fff; }
           .report-print-shell { max-width: none; }
           .sales-report-sheet, .cash-closure-sheet { border: 0; border-radius: 0; padding: 0; }
+          .cash-closure-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
       </style>
     </head>
@@ -840,7 +1357,7 @@ function downloadSalesReport() {
 }
 
 function renderCashClosurePage() {
-  const model = buildCashClosureModel();
+  const model = getActiveCashClosureModel();
   setText("closureDateLabel", model.label);
   setText("closureSalesValue", formatCurrency(model.totalSales));
   setText("closureTransactionsValue", String(model.transactions));
@@ -849,6 +1366,8 @@ function renderCashClosurePage() {
   setText("closureCashSales", formatCurrency(model.cashSales));
   setText("closureCardSales", formatCurrency(model.cardSales));
   setText("closureTransferSales", formatCurrency(model.transferSales));
+  setText("closureWithdrawalsValue", formatCurrency(model.withdrawalsTotal));
+  setText("closureExtraExpensesValue", formatCurrency(model.expenses));
   setText("closureUnitsValue", String(model.units));
 
   const openingInput = document.getElementById("closureOpeningAmount");
@@ -857,8 +1376,13 @@ function renderCashClosurePage() {
   const notesInput = document.getElementById("closureObservations");
   if (openingInput) openingInput.value = String(model.openingAmount || 0);
   if (countedInput) countedInput.value = String(model.countedCash || 0);
-  if (expensesInput) expensesInput.value = String(model.expenses || 0);
+  if (expensesInput) expensesInput.value = String(Math.max(0, Math.min(model.expenses || 0, 450000)));
   if (notesInput) notesInput.value = model.observations || "";
+
+  const saveButton = document.getElementById("saveCashClosure");
+  const cancelButton = document.getElementById("cancelCashClosureEdit");
+  if (saveButton) saveButton.textContent = state.editingCashClosureId ? "Actualizar cierre" : "Guardar cierre";
+  if (cancelButton) cancelButton.hidden = !state.editingCashClosureId;
 
   const preview = document.getElementById("closurePreview");
   if (preview) preview.innerHTML = buildCashClosureHtml(model);
@@ -872,42 +1396,220 @@ function renderCashClosurePage() {
             <strong>${escapeHtml(closure.closureNumber)} - ${escapeHtml(formatDisplayDate(closure.date))}</strong>
             <span>${escapeHtml(closure.user)} - ${escapeHtml(formatSessionDateTime(closure.createdAt))}</span>
             <span>Esperado ${formatCurrency(closure.expectedDrawer)} - Contado ${formatCurrency(closure.countedCash)} - Diferencia ${formatCurrency(closure.difference)}</span>
+            <div class="closure-history-actions">
+              <button class="btn btn-sm btn-outline-secondary" type="button" data-action="edit-cash-closure" data-closure-id="${escapeHtml(closure.id)}">Editar</button>
+              <button class="btn btn-sm btn-outline-danger" type="button" data-action="delete-cash-closure" data-closure-id="${escapeHtml(closure.id)}">Eliminar</button>
+            </div>
           </article>
         `).join("")
       : `<div class="empty-state compact-empty"><p>Aun no hay cierres guardados.</p></div>`;
   }
 }
 
+function renderCashWithdrawalsPage() {
+  setText("withdrawalCashierName", sessionState.user || "Cajero");
+  setText("withdrawalCashierUser", sessionState.username || "--");
+  setText("withdrawalAvailableCash", formatCurrency(getCurrentCashDrawerAmount()));
+  setText("withdrawalTodayTotal", formatCurrency(getTodayCashWithdrawalsTotal()));
+  setText("withdrawalTodayCount", String(getTodayCashWithdrawals().length));
+
+  const list = document.getElementById("cashWithdrawalsList");
+  if (!list) return;
+
+  const recent = state.cashWithdrawals.slice().map(normalizeCashWithdrawalRecord).reverse().slice(0, 10);
+  list.innerHTML = recent.length
+    ? recent.map((withdrawal) => `
+        <article class="closure-history-item">
+          <strong>${escapeHtml(withdrawal.withdrawalNumber)} - ${formatCurrency(withdrawal.amount)}</strong>
+          <span>${escapeHtml(formatDisplayDate(withdrawal.date))} ${escapeHtml(withdrawal.time || "--")} - Cajero ${escapeHtml(withdrawal.cashierName)}</span>
+          <span>${escapeHtml(withdrawal.reason || "Sin motivo")} - Autoriza ${escapeHtml(withdrawal.supervisorName || withdrawal.supervisorUsername || "Supervisor")}</span>
+        </article>
+      `).join("")
+    : `<div class="empty-state compact-empty"><p>Aun no hay retiros registrados.</p></div>`;
+}
+
 function bindCashClosureEvents() {
   const syncDraft = () => {
+    const expensesInput = document.getElementById("closureExpenses");
+    const rawExpenses = Number(expensesInput?.value || 0);
+    const normalizedExpenses = Math.max(0, Math.min(rawExpenses, 450000));
+    if (expensesInput) expensesInput.value = String(normalizedExpenses);
+
     state.cashClosureDraft = {
-      openingAmount: Number(document.getElementById("closureOpeningAmount")?.value || 0),
+      ...state.cashClosureDraft,
+      openingAmount: Number(state.cashClosureDraft.openingBase || state.cashClosureDraft.openingAmount || 0),
       countedCash: Number(document.getElementById("closureCountedCash")?.value || 0),
-      expenses: Number(document.getElementById("closureExpenses")?.value || 0),
+      expenses: normalizedExpenses,
       observations: String(document.getElementById("closureObservations")?.value || "").trim()
     };
     saveCashClosureDraft();
     renderCashClosurePage();
   };
 
-  ["closureOpeningAmount", "closureCountedCash", "closureExpenses", "closureObservations"].forEach((id) => {
+  ["closureCountedCash", "closureExpenses", "closureObservations"].forEach((id) => {
     document.getElementById(id)?.addEventListener("input", syncDraft);
   });
 
-  document.getElementById("saveCashClosure")?.addEventListener("click", () => {
-    const closure = persistCashClosure();
-    showInfoDialog(`Cierre ${closure.closureNumber} guardado correctamente.`, { title: "Cierre guardado", variant: "success" });
+  document.getElementById("saveCashClosure")?.addEventListener("click", async () => {
+    const isEditing = !!state.editingCashClosureId;
+
+    try {
+      const closure = await withLoading(async () => {
+        const model = getActiveCashClosureModel();
+        if (!INVENTORY_API_URL) {
+          return isEditing ? updateExistingCashClosure() : persistCashClosure();
+        }
+        return isEditing ? updateCashClosureInApi(model) : registerCashClosureInApi(model);
+      }, {
+        title: isEditing ? "Actualizando cierre" : "Guardando cierre"
+      });
+
+      await showInfoDialog(
+        isEditing
+          ? `Cierre ${closure.closureNumber} actualizado correctamente.`
+          : `Cierre ${closure.closureNumber} guardado correctamente.`,
+        { title: isEditing ? "Cierre actualizado" : "Cierre guardado", variant: "success" }
+      );
+      renderCashClosurePage();
+    } catch (error) {
+      showInfoDialog(error.message || "No fue posible guardar el cierre.", {
+        title: "Error al guardar",
+        variant: "warn"
+      });
+    }
+  });
+
+  document.getElementById("cancelCashClosureEdit")?.addEventListener("click", () => {
+    stopEditingCashClosure();
     renderCashClosurePage();
   });
 
   document.getElementById("printCashClosure")?.addEventListener("click", () => {
-    const closure = buildCashClosureModel();
+    const closure = getActiveCashClosureModel();
     openPrintableDocument(`Cierre de caja - ${closure.label}`, buildCashClosureHtml(closure));
   });
 
   document.getElementById("downloadCashClosure")?.addEventListener("click", () => {
-    const closure = buildCashClosureModel();
+    const closure = getActiveCashClosureModel();
     downloadTicketHtml(buildCashClosureHtml(closure), `cierre-caja-${closure.date}.html`);
+  });
+
+  document.getElementById("closureHistoryList")?.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-action='edit-cash-closure']");
+    if (button) {
+      startEditingCashClosure(String(button.dataset.closureId || ""));
+      renderCashClosurePage();
+      return;
+    }
+
+    const deleteButton = event.target.closest("[data-action='delete-cash-closure']");
+    if (!deleteButton) return;
+
+    try {
+      const closureId = String(deleteButton.dataset.closureId || "");
+      const removed = INVENTORY_API_URL
+        ? await deleteCashClosureInApi(closureId)
+        : deleteCashClosure(closureId);
+      showInfoDialog(`Cierre ${removed.closureNumber} eliminado correctamente.`, {
+        title: "Cierre eliminado",
+        variant: "success"
+      });
+      renderCashClosurePage();
+    } catch (error) {
+      showInfoDialog(error.message || "No fue posible eliminar el cierre.", {
+        title: "Error al eliminar",
+        variant: "warn"
+      });
+    }
+  });
+}
+
+function bindCashWithdrawalEvents() {
+  let withdrawalWarningShown = false;
+
+  document.getElementById("withdrawalAmount")?.addEventListener("input", (event) => {
+    const rawAmount = Number(event.target.value || 0);
+    const amount = Math.min(rawAmount, 450000);
+    event.target.value = amount ? String(amount) : "";
+
+    if (rawAmount > 450000 && !withdrawalWarningShown) {
+      withdrawalWarningShown = true;
+      showInfoDialog("El retiro maximo permitido es de $450.000. Se ajusto automaticamente al tope.", {
+        title: "Tope de retiro",
+        variant: "warn"
+      });
+    } else if (rawAmount <= 450000) {
+      withdrawalWarningShown = false;
+    }
+  });
+
+  document.getElementById("clearWithdrawalForm")?.addEventListener("click", () => {
+    document.getElementById("cashWithdrawalForm")?.reset();
+  });
+
+  document.getElementById("cashWithdrawalForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    if (!state.cashClosureDraft.isOpen) {
+      showInfoDialog("Debes abrir caja antes de registrar un retiro.", { title: "Caja cerrada", variant: "warn" });
+      return;
+    }
+
+    const amount = Number(document.getElementById("withdrawalAmount")?.value || 0);
+    const reason = String(document.getElementById("withdrawalReason")?.value || "").trim();
+    const supervisorUsername = String(document.getElementById("withdrawalSupervisorUser")?.value || "").trim();
+    const supervisorPassword = String(document.getElementById("withdrawalSupervisorPassword")?.value || "").trim();
+
+    if (!amount || amount <= 0) {
+      showInfoDialog("Ingresa un valor valido para el retiro.", { title: "Valor requerido", variant: "warn" });
+      return;
+    }
+
+    if (amount > 450000) {
+      showInfoDialog("El retiro maximo permitido es de $450.000.", { title: "Tope de retiro", variant: "warn" });
+      return;
+    }
+
+    if (amount > getCurrentCashDrawerAmount()) {
+      showInfoDialog("El retiro supera el efectivo disponible en caja.", { title: "Fondos insuficientes", variant: "warn" });
+      return;
+    }
+
+    if (!reason) {
+      showInfoDialog("Escribe el motivo del retiro.", { title: "Motivo requerido", variant: "warn" });
+      return;
+    }
+
+    if (!supervisorUsername || !supervisorPassword) {
+      showInfoDialog("El retiro debe ser autorizado con usuario y clave de supervisor.", { title: "Supervisor requerido", variant: "warn" });
+      return;
+    }
+
+    const withdrawal = {
+      amount,
+      reason,
+      cashierUsername: sessionState.username || "",
+      cashierName: sessionState.user || "Cajero"
+    };
+
+    try {
+      const savedWithdrawal = await withLoading(async () => registerCashWithdrawalInApi(withdrawal, supervisorUsername, supervisorPassword), {
+        title: "Registrando retiro",
+        message: "Validando supervisor y guardando en Google Sheets..."
+      });
+
+      document.getElementById("cashWithdrawalForm")?.reset();
+      renderCashWithdrawalsPage();
+      await showInfoDialog(`Retiro ${savedWithdrawal.withdrawalNumber} guardado correctamente.`, {
+        title: "Retiro registrado",
+        variant: "success"
+      });
+    } catch (error) {
+      showInfoDialog(error.message || "No fue posible registrar el retiro.", {
+        title: "Error al guardar",
+        variant: "danger"
+      });
+    }
   });
 }
 
@@ -962,6 +1664,49 @@ function setupMobileNav() {
   overlay.addEventListener("click", closeMenu);
   drawer.querySelector("#mobileNavClose")?.addEventListener("click", closeMenu);
   drawer.querySelectorAll("a").forEach((link) => link.addEventListener("click", closeMenu));
+}
+
+function setupSalesWorkspace() {
+  if (document.body.dataset.page !== "sales") return;
+
+  const sidebar = document.querySelector(".app-sidebar");
+  const toggle = document.getElementById("salesSidebarToggle");
+  const backdrop = document.getElementById("salesSidebarBackdrop");
+  if (!sidebar || !toggle || !backdrop) return;
+
+  const mediaQuery = window.matchMedia("(min-width: 992px)");
+  const closeSidebar = () => {
+    document.body.classList.remove("sales-sidebar-open");
+    backdrop.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+  };
+  const openSidebar = () => {
+    if (!mediaQuery.matches) return;
+    document.body.classList.add("sales-sidebar-open");
+    backdrop.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+  };
+  const toggleSidebar = () => {
+    if (document.body.classList.contains("sales-sidebar-open")) {
+      closeSidebar();
+      return;
+    }
+    openSidebar();
+  };
+  const syncSidebarState = () => {
+    if (!mediaQuery.matches) {
+      closeSidebar();
+      return;
+    }
+    backdrop.hidden = !document.body.classList.contains("sales-sidebar-open");
+  };
+
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.addEventListener("click", toggleSidebar);
+  backdrop.addEventListener("click", closeSidebar);
+  sidebar.querySelectorAll("a").forEach((link) => link.addEventListener("click", closeSidebar));
+  mediaQuery.addEventListener("change", syncSidebarState);
+  syncSidebarState();
 }
 
 function renderDashboard() {
@@ -1210,23 +1955,59 @@ function normalizeSaleItem(item) {
 }
 
 function normalizeCashClosureRecord(record, index) {
+  const openingAmount = Number(record?.openingAmount || 0);
+  const cashSales = Number(record?.cashSales || 0);
+  const cardSales = Number(record?.cardSales || 0);
+  const transferSales = Number(record?.transferSales || 0);
+  const withdrawalsTotal = Number(record?.withdrawalsTotal || 0);
+  const expenses = Math.max(0, Math.min(Number(record?.expenses || 0), 450000));
+  const countedCash = Number(record?.countedCash || 0);
+  const expectedDrawer = openingAmount + cashSales - withdrawalsTotal - expenses;
+
   return {
     id: String(record?.id || crypto.randomUUID()).trim(),
     date: normalizeInputDateValue(record?.date || new Date()),
     createdAt: String(record?.createdAt || new Date().toISOString()).trim(),
     user: String(record?.user || sessionState.user || "Administrador Farma POS").trim(),
-    openingAmount: Number(record?.openingAmount || 0),
-    cashSales: Number(record?.cashSales || 0),
-    cardSales: Number(record?.cardSales || 0),
-    transferSales: Number(record?.transferSales || 0),
-    expenses: Number(record?.expenses || 0),
-    countedCash: Number(record?.countedCash || 0),
-    expectedDrawer: Number(record?.expectedDrawer || 0),
-    difference: Number(record?.difference || 0),
+    openingAmount,
+    cashSales,
+    cardSales,
+    transferSales,
+    withdrawalsTotal,
+    expenses,
+    countedCash,
+    expectedDrawer,
+    difference: countedCash - expectedDrawer,
     transactions: Number(record?.transactions || 0),
     totalSales: Number(record?.totalSales || 0),
+    units: Number(record?.units || 0),
     observations: String(record?.observations || "").trim(),
-    closureNumber: String(record?.closureNumber || `C-${String(index + 1).padStart(4, "0")}`).trim()
+    closureNumber: String(record?.closureNumber || `C-${String(index + 1).padStart(4, "0")}`).trim(),
+    sales: Array.isArray(record?.sales)
+      ? record.sales.map((sale) => ({
+          ticketNumber: String(sale?.ticketNumber || "").trim(),
+          total: Number(sale?.total || 0),
+          time: String(sale?.time || "").trim(),
+          clientName: String(sale?.clientName || "Cliente general").trim(),
+          paymentMethod: String(sale?.paymentMethod || "Efectivo").trim()
+        }))
+      : []
+  };
+}
+
+function normalizeCashWithdrawalRecord(record, index) {
+  return {
+    id: String(record?.id || crypto.randomUUID()).trim(),
+    date: normalizeInputDateValue(record?.date || record?.fecha || ""),
+    time: String(record?.time || record?.hora || "").trim(),
+    amount: Number(record?.amount ?? record?.monto ?? 0),
+    reason: String(record?.reason || record?.motivo || "").trim(),
+    cashierUsername: String(record?.cashierUsername || record?.cajero_usuario || sessionState.username || "").trim(),
+    cashierName: String(record?.cashierName || record?.cajero_nombre || sessionState.user || "Cajero").trim(),
+    supervisorUsername: String(record?.supervisorUsername || record?.supervisor_usuario || "").trim(),
+    supervisorName: String(record?.supervisorName || record?.supervisor_nombre || "").trim(),
+    createdAt: String(record?.createdAt || record?.creado_en || "").trim(),
+    withdrawalNumber: String(record?.withdrawalNumber || record?.retiro_numero || `R-${String(index + 1).padStart(4, "0")}`).trim()
   };
 }
 
@@ -1257,9 +2038,37 @@ function getActiveSales() {
 }
 
 function applyRemoteSalesState(sales) {
-  state.sales = Array.isArray(sales) ? sales.map(normalizeSaleRecord) : [];
+  state.sales = Array.isArray(sales)
+    ? sales.map((sale, index) => normalizeSaleRecord(sale, index))
+    : [];
+
   saveSalesData();
   rerenderCurrentPage();
+}
+
+function applyRemoteCashWithdrawalsState(withdrawals) {
+  state.cashWithdrawals = Array.isArray(withdrawals)
+    ? withdrawals.map((withdrawal, index) => normalizeCashWithdrawalRecord(withdrawal, index))
+    : [];
+  saveCashWithdrawalsData();
+  rerenderCurrentPage();
+}
+
+function applyRemoteCashClosuresState(closures) {
+  state.cashClosures = Array.isArray(closures)
+    ? closures.map((closure, index) => normalizeCashClosureRecord(closure, index))
+    : [];
+  saveCashClosureData();
+  rerenderCurrentPage();
+}
+
+function getTodayCashWithdrawals() {
+  const today = normalizeInputDateValue(new Date());
+  return getCurrentCashSessionWithdrawals().filter((withdrawal) => normalizeInputDateValue(withdrawal.date) === today);
+}
+
+function getTodayCashWithdrawalsTotal() {
+  return getTodayCashWithdrawals().reduce((sum, withdrawal) => sum + Number(withdrawal.amount || 0), 0);
 }
 
 function renderExpirationModal(forceOpen = false) {
@@ -1297,6 +2106,24 @@ function renderExpirationModal(forceOpen = false) {
 
 function closeInventoryExpirationModal() {
   const modal = document.getElementById("inventoryExpirationModal");
+  if (modal) modal.hidden = true;
+}
+
+function openCashOpeningModal() {
+  const modal = document.getElementById("cashOpeningModal");
+  const input = document.getElementById("salesOpeningAmount");
+  const printButton = document.getElementById("printOpeningTicketModal");
+  if (!modal || !input) return;
+  input.value = String(state.cashClosureDraft.openingAmount || 0);
+  if (printButton) {
+    printButton.hidden = !state.cashClosureDraft.isOpen;
+  }
+  modal.hidden = false;
+  window.setTimeout(() => input.focus(), 30);
+}
+
+function closeCashOpeningModal() {
+  const modal = document.getElementById("cashOpeningModal");
   if (modal) modal.hidden = true;
 }
 
@@ -1556,6 +2383,192 @@ async function registerSaleInApi(sale) {
   return normalizeSaleRecord(data.sale, data.sales.length - 1);
 }
 
+async function syncPharmacyProfileFromApi() {
+  if (!INVENTORY_API_URL) return false;
+
+  try {
+    const url = `${INVENTORY_API_URL}?mode=company`;
+    const data = await fetchJsonWithTimeout(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store"
+    });
+
+    if (!data?.ok || !data.profile) {
+      throw new Error("Respuesta inválida del Apps Script para configuración.");
+    }
+
+    applyRemotePharmacyProfile(data.profile);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+async function savePharmacyProfileToApi(profile) {
+  const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "text/plain;charset=utf-8"
+    },
+    body: JSON.stringify({
+      action: "save_company_profile",
+      profile
+    })
+  });
+
+  if (!data?.ok || !data.profile) {
+    throw new Error(data?.error || "No fue posible guardar los datos de la farmacia en Google Sheets.");
+  }
+
+  data.profile = normalizePharmacyProfile(data.profile);
+  applyRemotePharmacyProfile(data.profile);
+  return data.profile;
+}
+
+async function syncCashWithdrawalsFromApi() {
+  if (!INVENTORY_API_URL) return false;
+
+  try {
+    const url = `${INVENTORY_API_URL}?mode=withdrawals`;
+    const data = await fetchJsonWithTimeout(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store"
+    });
+
+    if (!data?.ok || !Array.isArray(data.withdrawals)) {
+      throw new Error("Respuesta invalida del Apps Script para retiros.");
+    }
+
+    applyRemoteCashWithdrawalsState(data.withdrawals);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+async function registerCashWithdrawalInApi(withdrawal, supervisorUsername, supervisorPassword) {
+  const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "text/plain;charset=utf-8"
+    },
+    body: JSON.stringify({
+      action: "register_withdrawal",
+      withdrawal,
+      supervisor_username: supervisorUsername,
+      supervisor_password: supervisorPassword
+    })
+  });
+
+  if (!data?.ok || !data.withdrawal || !Array.isArray(data.withdrawals)) {
+    throw new Error(data?.error || "No fue posible guardar el retiro en Google Sheets.");
+  }
+
+  applyRemoteCashWithdrawalsState(data.withdrawals);
+  return normalizeCashWithdrawalRecord(data.withdrawal, data.withdrawals.length - 1);
+}
+
+async function syncCashClosuresFromApi() {
+  if (!INVENTORY_API_URL) return false;
+
+  try {
+    const url = `${INVENTORY_API_URL}?mode=closures`;
+    const data = await fetchJsonWithTimeout(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store"
+    });
+
+    if (!data?.ok || !Array.isArray(data.closures)) {
+      throw new Error("Respuesta invalida del Apps Script para cierres.");
+    }
+
+    applyRemoteCashClosuresState(data.closures);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+async function registerCashClosureInApi(closure) {
+  const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "text/plain;charset=utf-8"
+    },
+    body: JSON.stringify({
+      action: "register_cash_closure",
+      closure
+    })
+  });
+
+  if (!data?.ok || !data.closure || !Array.isArray(data.closures)) {
+    throw new Error(data?.error || "No fue posible guardar el cierre en Google Sheets.");
+  }
+
+  applyRemoteCashClosuresState(data.closures);
+  state.cashClosureDraft = {
+    ...getDefaultCashClosureDraft(),
+    openingAmount: 0,
+    countedCash: 0,
+    expenses: 0,
+    observations: ""
+  };
+  saveCashClosureDraft();
+  return normalizeCashClosureRecord(data.closure, data.closures.length - 1);
+}
+
+async function updateCashClosureInApi(closure) {
+  const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "text/plain;charset=utf-8"
+    },
+    body: JSON.stringify({
+      action: "update_cash_closure",
+      closure
+    })
+  });
+
+  if (!data?.ok || !data.closure || !Array.isArray(data.closures)) {
+    throw new Error(data?.error || "No fue posible actualizar el cierre en Google Sheets.");
+  }
+
+  applyRemoteCashClosuresState(data.closures);
+  stopEditingCashClosure();
+  return normalizeCashClosureRecord(data.closure, data.closures.length - 1);
+}
+
+async function deleteCashClosureInApi(closureId) {
+  const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "text/plain;charset=utf-8"
+    },
+    body: JSON.stringify({
+      action: "delete_cash_closure",
+      closure_id: closureId
+    })
+  });
+
+  if (!data?.ok || !data.closure || !Array.isArray(data.closures)) {
+    throw new Error(data?.error || "No fue posible eliminar el cierre en Google Sheets.");
+  }
+
+  applyRemoteCashClosuresState(data.closures);
+  if (state.editingCashClosureId === closureId) {
+    stopEditingCashClosure();
+  }
+  return normalizeCashClosureRecord(data.closure, 0);
+}
+
 function bindInventoryEvents() {
   const form = getInventoryForm();
   if (form && !form.dataset.bound) {
@@ -1683,7 +2696,9 @@ function renderClients() {
       <article class="list-card">
         <strong>${escapeHtml(client.name)}</strong>
         <span>${escapeHtml(client.document)}</span>
-        <span>${escapeHtml(client.phone || "Sin teléfono")} · ${client.purchases || 0} compras</span>
+        <span>${escapeHtml(client.phone || "Sin telefono")} · ${client.purchases || 0} compras</span>
+        <span>${client.points || 0} puntos acumulados</span>
+        <span>Acumulado ${formatCurrency(client.totalSpent || 0)}</span>
       </article>
     `).join("");
   }
@@ -1696,6 +2711,8 @@ function renderClients() {
         <td>${escapeHtml(client.document)}</td>
         <td>${escapeHtml(client.phone || "-")}</td>
         <td>${client.purchases || 0}</td>
+        <td>${client.points || 0}</td>
+        <td>${formatCurrency(client.totalSpent || 0)}</td>
       </tr>
     `).join("");
   }
@@ -1772,6 +2789,10 @@ function renderSettings() {
     if (input) input.value = value;
   });
 
+  const logoInput = document.getElementById("pharmacyLogoFile");
+  if (logoInput) logoInput.value = "";
+  applyBrandLogo();
+
   const summaryParts = [profile.name, profile.city, profile.phone].filter(Boolean);
   setText("pharmacyProfileSummary", summaryParts.length ? summaryParts.join(" · ") : "Sin datos registrados todavía.");
   setText("settingsPaymentMethod", "Efectivo");
@@ -1818,9 +2839,53 @@ function renderSalesPage() {
   }
 
   setText("cartClientLabel", getSelectedClient()?.name || "Cliente general");
+  setText("cashDrawerStatus", getCashDrawerStatusLabel());
+  const cashDrawerAlert = document.getElementById("cashDrawerAlert");
+  if (cashDrawerAlert) {
+    cashDrawerAlert.hidden = !shouldWarnCashWithdrawal();
+  }
+  const openCashDrawerTrigger = document.getElementById("openCashDrawerTrigger");
+  if (openCashDrawerTrigger) {
+    openCashDrawerTrigger.hidden = !!state.cashClosureDraft.isOpen;
+  }
+  const goCashClosureButton = document.getElementById("goCashClosureButton");
+  if (goCashClosureButton) {
+    goCashClosureButton.hidden = !state.cashClosureDraft.isOpen;
+  }
+  const openingInput = document.getElementById("salesOpeningAmount");
+  if (openingInput) openingInput.value = String(state.cashClosureDraft.openingAmount || 0);
   renderProductGrid(getActiveSalesFilter(), document.getElementById("salesSearchInput")?.value || "");
   renderCart();
   renderSalesHistory();
+  updateSalesAvailability();
+
+  if (!state.cashClosureDraft.isOpen && !salesOpeningPromptShown) {
+    salesOpeningPromptShown = true;
+    window.setTimeout(() => openCashOpeningModal(), 120);
+  }
+}
+
+function updateSalesAvailability() {
+  const isOpen = isCashDrawerOpen();
+  const checkoutButton = document.getElementById("checkoutSale");
+  const clearCartButton = document.getElementById("clearCart");
+  const cashInput = document.getElementById("cashReceived");
+
+  document.querySelectorAll(".add-to-cart").forEach((button) => {
+    const card = button.closest(".product-card");
+    const id = card?.dataset.id;
+    const inventoryItem = state.inventory.find((item) => item.id === id);
+    const noStock = !inventoryItem || inventoryItem.stock <= 0;
+    button.disabled = !isOpen || noStock;
+  });
+
+  document.querySelectorAll(".payment-btn").forEach((button) => {
+    button.disabled = !isOpen;
+  });
+
+  if (checkoutButton) checkoutButton.disabled = !isOpen;
+  if (clearCartButton) clearCartButton.disabled = !isOpen;
+  if (cashInput) cashInput.disabled = !isOpen;
 }
 
 function renderSalesHistory() {
@@ -1979,6 +3044,11 @@ function updateChange() {
 }
 
 function addToCart(card) {
+  if (!isCashDrawerOpen()) {
+    showInfoDialog("Debes abrir caja antes de iniciar una venta.", { title: "Caja cerrada", variant: "warn" });
+    return;
+  }
+
   const id = card.dataset.id;
   const inventoryItem = state.inventory.find((item) => item.id === id);
   if (!inventoryItem || inventoryItem.stock <= 0) {
@@ -2006,10 +3076,37 @@ function addToCart(card) {
   renderCart();
 }
 
+function buildTicketQrPayload(sale) {
+  const pharmacy = getTicketPharmacyProfile();
+  const items = (sale.items || []).map((item) => `${item.quantity}x ${item.name}`).join(" | ");
+
+  return [
+    `Farmacia: ${pharmacy.name || "Farma POS"}`,
+    `Ticket: ${sale.ticketNumber || sale.id || ""}`,
+    `Fecha: ${sale.date || ""} ${sale.time || ""}`.trim(),
+    `Cliente: ${sale.clientName || "Cliente general"}`,
+    `Documento: ${sale.clientDocument || "Consumidor final"}`,
+    `Pago: ${sale.paymentMethod || "Efectivo"}`,
+    `Subtotal: ${sale.subtotal || 0}`,
+    `IVA: ${sale.tax || 0}`,
+    `Total: ${sale.total || 0}`,
+    `Items: ${items || "Sin detalle"}`
+  ].join("\n");
+}
+
+function buildTicketQrUrl(sale) {
+  const payload = buildTicketQrPayload(sale);
+  return `https://quickchart.io/qr?size=180&margin=1&text=${encodeURIComponent(payload)}`;
+}
+
 function buildTicketHtml(sale) {
   const pharmacy = getTicketPharmacyProfile();
   const pharmacyLocation = [pharmacy.address, pharmacy.city].filter(Boolean).join(" · ");
   const pharmacyContact = [pharmacy.phone, pharmacy.email].filter(Boolean).join(" · ");
+  const qrUrl = buildTicketQrUrl(sale);
+  const ticketBrandVisual = pharmacy.logoUrl
+    ? `<img class="ticket-brand-logo" src="${escapeHtml(pharmacy.logoUrl)}" alt="Logo ${escapeHtml(pharmacy.name)}">`
+    : "FP";
   const itemsHtml = sale.items.map((item) => `
     <article class="ticket-item">
       <div class="ticket-item-head">
@@ -2024,8 +3121,12 @@ function buildTicketHtml(sale) {
 
   return `
     <section class="ticket-receipt">
+      <div class="ticket-watermark">
+        <strong>${escapeHtml((pharmacy.name || "Farma POS").toUpperCase())}</strong>
+        <span>Venta digital</span>
+      </div>
       <header class="ticket-brand">
-        <div class="ticket-brand-mark">FP</div>
+        <div class="ticket-brand-mark">${ticketBrandVisual}</div>
         <div class="ticket-center">
           <h3>${escapeHtml(pharmacy.name)}</h3>
           <p class="ticket-muted ticket-pharmacy-line">${escapeHtml(pharmacy.nit)}</p>
@@ -2067,6 +3168,14 @@ function buildTicketHtml(sale) {
         <div class="ticket-row"><span>Subtotal</span><strong>${formatCurrency(sale.subtotal)}</strong></div>
         <div class="ticket-row"><span>IVA</span><strong>${formatCurrency(sale.tax)}</strong></div>
         <div class="ticket-row ticket-total"><span>Total</span><strong>${formatCurrency(sale.total)}</strong></div>
+      </section>
+
+      <section class="ticket-qr-block">
+        <img class="ticket-qr-image" src="${escapeHtml(qrUrl)}" alt="QR con resumen de la venta">
+        <div class="ticket-qr-copy">
+          <strong>Venta digital</strong>
+          <span>Escanea para ver el resumen de este comprobante.</span>
+        </div>
       </section>
 
       <footer class="ticket-footer">
@@ -2128,6 +3237,8 @@ function printCurrentTicket() {
           padding: 12px;
         }
         .ticket-paper {
+          position: relative;
+          overflow: hidden;
           width: 320px;
           padding: 16px;
           border: 1px dashed var(--border);
@@ -2135,7 +3246,38 @@ function printCurrentTicket() {
           background: #fff;
           font-size: 12px;
         }
-        .ticket-receipt { display: grid; gap: 12px; }
+        .ticket-receipt {
+          position: relative;
+          display: grid;
+          gap: 12px;
+        }
+        .ticket-watermark {
+          position: absolute;
+          top: 43%;
+          left: 50%;
+          transform: translate(-50%, -50%) rotate(-24deg);
+          display: grid;
+          justify-items: center;
+          gap: 2px;
+          pointer-events: none;
+          text-align: center;
+          white-space: nowrap;
+        }
+        .ticket-watermark strong {
+          font-family: Arial, sans-serif;
+          font-size: 20px;
+          font-weight: 800;
+          letter-spacing: .18em;
+          color: rgba(25, 48, 64, .08);
+        }
+        .ticket-watermark span {
+          font-family: Arial, sans-serif;
+          font-size: 12px;
+          font-weight: 700;
+          letter-spacing: .32em;
+          text-transform: uppercase;
+          color: rgba(255, 106, 61, .12);
+        }
         .ticket-brand {
           display: grid;
           grid-template-columns: 56px 1fr;
@@ -2150,11 +3292,17 @@ function printCurrentTicket() {
           justify-content: center;
           width: 56px;
           height: 56px;
+          overflow: hidden;
           border-radius: 16px;
           color: #fff;
           background: linear-gradient(135deg, #132c43, var(--primary));
           font-family: sans-serif;
           font-weight: 800;
+        }
+        .ticket-brand-logo {
+          width: 56px;
+          height: 56px;
+          object-fit: contain;
         }
         .ticket-center { text-align: center; }
         .ticket-center h3, .ticket-center p { margin: 0; }
@@ -2238,6 +3386,38 @@ function printCurrentTicket() {
           font-weight: 700;
         }
         .ticket-footer p { margin: 0; }
+        .ticket-qr-block {
+          display: grid;
+          justify-items: center;
+          gap: 8px;
+          padding: 10px 0 2px;
+          border-top: 1px dashed var(--border);
+        }
+        .ticket-qr-image {
+          width: 112px;
+          height: 112px;
+          object-fit: contain;
+          padding: 6px;
+          border-radius: 12px;
+          background: #fff;
+          border: 1px solid rgba(25,48,64,.12);
+        }
+        .ticket-qr-copy {
+          display: grid;
+          gap: 2px;
+          text-align: center;
+          font-family: sans-serif;
+        }
+        .ticket-qr-copy strong {
+          font-size: 11px;
+          letter-spacing: .08em;
+          text-transform: uppercase;
+        }
+        .ticket-qr-copy span {
+          color: var(--muted);
+          font-size: 10px;
+          line-height: 1.35;
+        }
         @page {
           size: auto;
           margin: 8mm;
@@ -2290,7 +3470,29 @@ function openSaleTicketById(saleId) {
   return { sale, html };
 }
 
+function resetSaleFlow() {
+  state.cart.clear();
+  state.selectedClientId = state.clients[0]?.id || "";
+
+  const cashInput = document.getElementById("cashReceived");
+  if (cashInput) cashInput.value = "";
+
+  const searchInput = document.getElementById("salesSearchInput");
+  if (searchInput) searchInput.value = "";
+
+  document.querySelectorAll(".payment-btn").forEach((item) => item.classList.remove("active"));
+  document.querySelector(".payment-btn")?.classList.add("active");
+
+  renderSalesPage();
+  updateChange();
+}
+
 async function finishSale() {
+  if (!state.cashClosureDraft.isOpen) {
+    showInfoDialog("Debes abrir caja e ingresar la base inicial antes de cobrar.", { title: "Caja cerrada", variant: "warn" });
+    return;
+  }
+
   const items = Array.from(state.cart.values());
   if (!items.length) {
     showInfoDialog("Agrega productos antes de cobrar.", { title: "Venta vacia", variant: "warn" });
@@ -2349,9 +3551,8 @@ async function finishSale() {
     };
     state.sales.push(fallbackSale);
     state.lastTicketHtml = buildTicketHtml(fallbackSale);
-    state.cart.clear();
     saveData();
-    renderSalesPage();
+    resetSaleFlow();
     renderInventory();
     openTicket(state.lastTicketHtml);
     showInfoDialog(`El stock se actualizo en Google Sheets, pero no se pudo registrar la venta remota. Se guardo una copia local temporal. ${error.message}`, { title: "Venta guardada localmente", variant: "warn" });
@@ -2359,14 +3560,26 @@ async function finishSale() {
   }
 
   const matched = state.clients.find((entry) => entry.id === client?.id);
-  if (matched) matched.purchases = (matched.purchases || 0) + 1;
+  const saleTotalForPoints = Number(savedSale?.total || total || 0);
+  const earnedPoints = calculateLoyaltyPointsFromTotal(saleTotalForPoints);
+  if (matched) {
+    matched.purchases = Number(matched.purchases || 0) + 1;
+    matched.totalSpent = Number(matched.totalSpent || 0) + saleTotalForPoints;
+    matched.points = Number(matched.points || 0) + earnedPoints;
+  }
 
   state.lastTicketHtml = buildTicketHtml(savedSale);
-  state.cart.clear();
   saveData();
-  renderSalesPage();
+  resetSaleFlow();
   renderInventory();
   openTicket(state.lastTicketHtml);
+
+  if (shouldWarnCashWithdrawal()) {
+    showInfoDialog("La caja supera los $450.000 en efectivo. Se recomienda hacer un retiro o cierre de caja.", {
+      title: "Aviso de retiro",
+      variant: "warn"
+    });
+  }
 }
 
 function getActiveSalesFilter() {
@@ -2398,25 +3611,76 @@ function bindSalesEvents() {
     renderSalesPage();
   });
 
+  document.getElementById("salesOpeningAmount")?.addEventListener("input", (event) => {
+    state.cashClosureDraft = {
+      ...state.cashClosureDraft,
+      openingAmount: Number(event.target.value || 0)
+    };
+    saveCashClosureDraft();
+  });
+
   document.getElementById("cashReceived")?.addEventListener("input", updateChange);
 
   document.querySelectorAll(".payment-btn").forEach((button) => {
     button.addEventListener("click", () => {
+      if (!isCashDrawerOpen()) {
+        showInfoDialog("Debes abrir caja antes de seleccionar un metodo de pago.", { title: "Caja cerrada", variant: "warn" });
+        return;
+      }
       document.querySelectorAll(".payment-btn").forEach((item) => item.classList.remove("active"));
       button.classList.add("active");
     });
   });
 
   document.getElementById("clearCart")?.addEventListener("click", () => {
+    if (!isCashDrawerOpen()) return;
     state.cart.clear();
     renderCart();
   });
 
   document.getElementById("newSaleButton")?.addEventListener("click", () => {
-    state.cart.clear();
-    const cash = document.getElementById("cashReceived");
-    if (cash) cash.value = "";
-    renderCart();
+    resetSaleFlow();
+  });
+
+  document.getElementById("openCashDrawerTrigger")?.addEventListener("click", () => {
+    openCashOpeningModal();
+  });
+
+  document.getElementById("closeCashOpeningModal")?.addEventListener("click", closeCashOpeningModal);
+  document.getElementById("cashOpeningOverlay")?.addEventListener("click", closeCashOpeningModal);
+  document.getElementById("cancelCashOpening")?.addEventListener("click", closeCashOpeningModal);
+
+  document.getElementById("confirmOpenCashDrawer")?.addEventListener("click", async () => {
+    const openingAmount = Number(document.getElementById("salesOpeningAmount")?.value || 0);
+    if (!openingAmount || openingAmount < 0) {
+      showInfoDialog("Ingresa un valor inicial valido para abrir caja.", { title: "Apertura requerida", variant: "warn" });
+      return;
+    }
+
+    state.cashClosureDraft = {
+      ...state.cashClosureDraft,
+      isOpen: true,
+      openingAmount,
+      openingBase: openingAmount,
+      openedAt: new Date().toISOString(),
+      openingNumber: state.cashClosureDraft.openingNumber || `A-${String(state.cashClosures.length + 1).padStart(4, "0")}`
+    };
+    saveCashClosureDraft();
+    const printButton = document.getElementById("printOpeningTicketModal");
+    if (printButton) {
+      printButton.hidden = false;
+    }
+    renderSalesPage();
+    await showInfoDialog("Caja abierta correctamente. Si necesitas el comprobante, puedes imprimirlo desde este modal.", { title: "Apertura registrada", variant: "success" });
+  });
+
+  document.getElementById("printOpeningTicketModal")?.addEventListener("click", () => {
+    if (!state.cashClosureDraft.isOpen) {
+      showInfoDialog("Primero abre la caja para generar el comprobante de apertura.", { title: "Caja cerrada", variant: "warn" });
+      return;
+    }
+    const opening = buildCashOpeningModel();
+    openPrintableDocument(`Apertura de caja - ${opening.openingNumber}`, buildCashOpeningHtml(opening));
   });
 
   document.getElementById("checkoutSale")?.addEventListener("click", finishSale);
@@ -2468,6 +3732,11 @@ function bindSalesHistoryEvents() {
     const button = event.target.closest("button[data-sale-id]");
     if (!button) return;
 
+    if (button.classList.contains("sales-ticket-annul")) {
+      annulSaleById(button.dataset.saleId);
+      return;
+    }
+
     const result = openSaleTicketById(button.dataset.saleId);
     if (!result) return;
 
@@ -2490,7 +3759,7 @@ function bindClientsEvents() {
     const phone = document.getElementById("clientPhone").value.trim();
     if (!name || !documentId) return;
 
-    const newClient = { id: crypto.randomUUID(), name, document: documentId, phone, purchases: 0 };
+    const newClient = normalizeClientRecord({ id: crypto.randomUUID(), name, document: documentId, phone, purchases: 0, points: 0, totalSpent: 0 });
     state.clients.push(newClient);
     state.selectedClientId = newClient.id;
     saveData();
@@ -2500,6 +3769,44 @@ function bindClientsEvents() {
 }
 
 function bindSettingsEvents() {
+  document.getElementById("pharmacyLogoFile")?.addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 2 * 1024 * 1024) {
+      await showInfoDialog("El logo no debe superar 2 MB.", {
+        title: "Archivo muy grande",
+        variant: "warn"
+      });
+      event.target.value = "";
+      return;
+    }
+
+    try {
+      const logoUrl = await readImageFileAsDataUrl(file);
+      state.pharmacyProfile = normalizePharmacyProfile({
+        ...state.pharmacyProfile,
+        logoUrl
+      });
+      applyBrandLogo();
+    } catch (error) {
+      await showInfoDialog(error.message || "No fue posible cargar el logo.", {
+        title: "Error al cargar logo",
+        variant: "danger"
+      });
+    }
+  });
+
+  document.getElementById("removePharmacyLogo")?.addEventListener("click", () => {
+    state.pharmacyProfile = normalizePharmacyProfile({
+      ...state.pharmacyProfile,
+      logoUrl: ""
+    });
+    applyBrandLogo();
+    const logoInput = document.getElementById("pharmacyLogoFile");
+    if (logoInput) logoInput.value = "";
+  });
+
   document.getElementById("pharmacyProfileForm")?.addEventListener("submit", async (event) => {
     event.preventDefault();
 
@@ -2510,7 +3817,8 @@ function bindSettingsEvents() {
       email: document.getElementById("pharmacyEmail")?.value,
       address: document.getElementById("pharmacyAddress")?.value,
       city: document.getElementById("pharmacyCity")?.value,
-      manager: document.getElementById("pharmacyManager")?.value
+      manager: document.getElementById("pharmacyManager")?.value,
+      logoUrl: state.pharmacyProfile?.logoUrl || ""
     });
 
     if (!profile.name) {
@@ -2521,13 +3829,37 @@ function bindSettingsEvents() {
       return;
     }
 
-    state.pharmacyProfile = profile;
-    savePharmacyProfile();
-    renderSettings();
-    await showInfoDialog("Los datos de la farmacia quedaron guardados en este equipo.", {
-      title: "Configuración guardada",
-      variant: "success"
+    setLoadingState(true, {
+      title: "Guardando configuración",
+      message: "Actualizando los datos de la farmacia en Google Sheets..."
     });
+
+    let dialogMessage = "";
+    let dialogOptions = null;
+
+    try {
+      await savePharmacyProfileToApi(profile);
+      dialogMessage = "Los datos de la farmacia quedaron guardados en este equipo y en la hoja enlazada.";
+      dialogOptions = {
+        title: "Configuración guardada",
+        variant: "success"
+      };
+    } catch (error) {
+      state.pharmacyProfile = profile;
+      savePharmacyProfile();
+      renderSettings();
+      dialogMessage = `${error.message} Los datos quedaron guardados solo en este equipo.`;
+      dialogOptions = {
+        title: "Guardado parcial",
+        variant: "warn"
+      };
+    } finally {
+      setLoadingState(false);
+    }
+
+    if (dialogMessage && dialogOptions) {
+      await showInfoDialog(dialogMessage, dialogOptions);
+    }
   });
 
   document.getElementById("resetPharmacyProfile")?.addEventListener("click", async () => {
@@ -2542,6 +3874,7 @@ function bindSettingsEvents() {
     state.pharmacyProfile = getDefaultPharmacyProfile();
     savePharmacyProfile();
     renderSettings();
+    applyBrandLogo();
   });
 
   document.getElementById("printLastTicket")?.addEventListener("click", () => {
@@ -2606,6 +3939,7 @@ async function syncInventoryFromApi() {
 }
 
 function rerenderCurrentPage() {
+  applyBrandLogo();
   const page = document.body.dataset.page;
   if (page === "dashboard") renderDashboard();
   if (page === "inventory") renderInventory();
@@ -2615,6 +3949,7 @@ function rerenderCurrentPage() {
     bindReportsEvents();
   }
   if (page === "cash-closure") renderCashClosurePage();
+  if (page === "cash-withdrawal") renderCashWithdrawalsPage();
   if (page === "settings") renderSettings();
   if (page === "sales") renderSalesPage();
   if (page === "sales-history") renderSalesHistory();
@@ -2623,7 +3958,11 @@ function rerenderCurrentPage() {
 function initializePage() {
   const page = document.body.dataset.page;
   ensureFeedbackUi();
+  renderSessionInfo();
+  applyBrandLogo();
+  applyRolePermissions();
   setupMobileNav();
+  setupSalesWorkspace();
   if (page === "dashboard") renderDashboard();
   if (page === "inventory") {
     renderInventory();
@@ -2641,6 +3980,10 @@ function initializePage() {
     renderCashClosurePage();
     bindCashClosureEvents();
   }
+  if (page === "cash-withdrawal") {
+    renderCashWithdrawalsPage();
+    bindCashWithdrawalEvents();
+  }
   if (page === "settings") {
     renderSettings();
     bindSettingsEvents();
@@ -2653,9 +3996,18 @@ function initializePage() {
     renderSalesHistory();
     bindSalesHistoryEvents();
   }
-  renderSessionInfo();
 }
 
 initializePage();
 syncInventoryFromApi();
 syncSalesFromApi();
+syncPharmacyProfileFromApi();
+syncCashWithdrawalsFromApi();
+syncCashClosuresFromApi();
+
+
+
+
+
+
+

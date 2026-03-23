@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Farma POS | Configuración</title>
+  <title>Farma POS | Configuracion</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
@@ -18,27 +18,42 @@
       <nav class="app-nav">
         <a href="dashboard.html"><i class="bi bi-grid-1x2-fill"></i><span>Inicio</span></a>
         <a href="ventas.html"><i class="bi bi-receipt-cutoff"></i><span>Ventas</span></a>
-        <a href="historico-ventas.html"><i class="bi bi-clock-history"></i><span>Histórico ventas</span></a>
+        <a href="historico-ventas.html"><i class="bi bi-clock-history"></i><span>Historico ventas</span></a>
+        <a href="retiros-caja.html"><i class="bi bi-cash-coin"></i><span>Retiros de caja</span></a>
         <a href="cierre-caja.html"><i class="bi bi-cash-stack"></i><span>Cierre de caja</span></a>
         <a href="inventario.html"><i class="bi bi-box-seam"></i><span>Inventario</span></a>
         <a href="clientes.html"><i class="bi bi-people"></i><span>Clientes</span></a>
         <a href="reportes.html"><i class="bi bi-clipboard-data"></i><span>Reportes</span></a>
-        <a class="active" href="configuracion.html"><i class="bi bi-gear"></i><span>Configuración</span></a>
+        <a href="soporte.html"><i class="bi bi-life-preserver"></i><span>Soporte</span></a>
+        <a class="active" href="configuracion.html"><i class="bi bi-gear"></i><span>Configuracion</span></a>
       </nav>
       <div class="sidebar-session">
-        <span>Sesión activa</span>
+        <span>Sesion activa</span>
         <strong id="sessionUser">Administrador</strong>
         <small id="sessionLoginAt">--</small>
       </div>
     </aside>
     <main class="app-main">
-      <header class="app-topbar"><div><p class="section-kicker">Configuración</p><h1>Herramientas del sistema</h1></div></header>
+      <header class="app-topbar"><div><p class="section-kicker">Configuracion</p><h1>Herramientas del sistema</h1></div></header>
       <section class="two-col-grid">
         <article class="module-card settings-profile-card">
           <div class="module-head"><div><h2>Datos de la farmacia</h2><p>Guarda la información principal del negocio en este equipo.</p></div></div>
           <form id="pharmacyProfileForm" class="settings-form-stack">
             <div class="settings-form-grid">
               <label class="settings-field wide"><span>Nombre comercial</span><input id="pharmacyName" type="text" placeholder="Farmacia Central" maxlength="120"></label>
+              <div class="settings-field wide">
+                <span>Logo de la farmacia</span>
+                <div class="settings-logo-uploader">
+                  <div class="settings-logo-preview-shell">
+                    <img id="pharmacyLogoPreview" class="settings-logo-preview" src="assets/logo/logo-farmapos.png" alt="Vista previa del logo">
+                  </div>
+                  <div class="settings-logo-copy">
+                    <input id="pharmacyLogoFile" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml">
+                    <p class="settings-form-note">Sube un logo en PNG, JPG, WEBP o SVG. Se aplicara al sistema y al ticket.</p>
+                    <button class="btn btn-outline-secondary" id="removePharmacyLogo" type="button">Quitar logo</button>
+                  </div>
+                </div>
+              </div>
               <label class="settings-field"><span>NIT / Documento</span><input id="pharmacyNit" type="text" placeholder="900123456-7" maxlength="40"></label>
               <label class="settings-field"><span>Teléfono</span><input id="pharmacyPhone" type="text" placeholder="3001234567" maxlength="30"></label>
               <label class="settings-field"><span>Correo</span><input id="pharmacyEmail" type="email" placeholder="contacto@farmacia.com" maxlength="120"></label>
@@ -81,3 +96,4 @@
   <script src="farmapos-data.js"></script>
 </body>
 </html>
+

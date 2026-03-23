@@ -18,15 +18,17 @@
       <nav class="app-nav">
         <a href="dashboard.html"><i class="bi bi-grid-1x2-fill"></i><span>Inicio</span></a>
         <a href="ventas.html"><i class="bi bi-receipt-cutoff"></i><span>Ventas</span></a>
-        <a href="historico-ventas.html"><i class="bi bi-clock-history"></i><span>Histórico ventas</span></a>
+        <a href="historico-ventas.html"><i class="bi bi-clock-history"></i><span>Historico ventas</span></a>
+        <a href="retiros-caja.html"><i class="bi bi-cash-coin"></i><span>Retiros de caja</span></a>
         <a href="cierre-caja.html"><i class="bi bi-cash-stack"></i><span>Cierre de caja</span></a>
         <a href="inventario.html"><i class="bi bi-box-seam"></i><span>Inventario</span></a>
         <a class="active" href="clientes.html"><i class="bi bi-people"></i><span>Clientes</span></a>
         <a href="reportes.html"><i class="bi bi-clipboard-data"></i><span>Reportes</span></a>
-        <a href="configuracion.html"><i class="bi bi-gear"></i><span>Configuración</span></a>
+        <a href="soporte.html"><i class="bi bi-life-preserver"></i><span>Soporte</span></a>
+        <a href="configuracion.html"><i class="bi bi-gear"></i><span>Configuracion</span></a>
       </nav>
       <div class="sidebar-session">
-        <span>Sesión activa</span>
+        <span>Sesion activa</span>
         <strong id="sessionUser">Administrador</strong>
         <small id="sessionLoginAt">--</small>
       </div>
@@ -47,10 +49,11 @@
       </section>
       <section class="module-card mt-4">
         <div class="module-head"><div><h2>Tabla de clientes</h2><p>Listado administrativo.</p></div></div>
-        <div class="table-responsive"><table class="table align-middle clean-table"><thead><tr><th>Nombre</th><th>Documento</th><th>Teléfono</th><th>Compras</th></tr></thead><tbody id="clientsTableBody"></tbody></table></div>
+        <div class="table-responsive"><table class="table align-middle clean-table"><thead><tr><th>Nombre</th><th>Documento</th><th>Telefono</th><th>Compras</th><th>Puntos</th><th>Total acumulado</th></tr></thead><tbody id="clientsTableBody"></tbody></table></div>
       </section>
     </main>
   </div>
   <script src="farmapos-data.js"></script>
 </body>
 </html>
+

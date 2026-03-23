@@ -1,10 +1,59 @@
 const SESSION_STORAGE_KEY = "farmapos_session";
-const INVENTORY_API_URL = "https://script.google.com/macros/s/AKfycbxWdJZjkGGQpcBiQVzanH18tWcfbN2ptQMHFDt-PI6V5fSFo78Qq0BXznFIjVQR2uFB/exec";
+const PHARMACY_PROFILE_STORAGE_KEY = "farmapos_pharmacy_profile";
+const INVENTORY_API_URL = "https://script.google.com/macros/s/AKfycbzNbrjsE-pKwbSIixUUc9-d1nXwExmCgB7j_rzkW7pPOyVB9rszac3RrEIubV_cXOP9/exec";
 
-const TEMP_AUTH_USERS = [
-  { username: "admin", password: "1234", name: "Administrador Farma POS", role: "admin" },
-  { username: "cajero", password: "1234", name: "Cajero Farma POS", role: "cashier" }
-];
+function getStoredPharmacyProfile() {
+  try {
+    return JSON.parse(localStorage.getItem(PHARMACY_PROFILE_STORAGE_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
+
+function normalizePharmacyProfile(profile) {
+  return {
+    name: String(profile?.name || "").trim(),
+    logoUrl: String(profile?.logoUrl || profile?.logo_url || "").trim()
+  };
+}
+
+function applyAuthBrand(profile) {
+  const normalized = normalizePharmacyProfile(profile);
+  const logoSrc = normalized.logoUrl || "assets/logo/logo-farmapos.png";
+  const brandName = normalized.name || "Farma POS";
+  const logo = document.querySelector(".auth-card-logo-image");
+  const brandNameNode = document.getElementById("authBrandName");
+
+  if (logo) {
+    logo.src = logoSrc;
+    logo.alt = `Logo ${brandName}`;
+  }
+
+  if (brandNameNode) {
+    brandNameNode.textContent = brandName;
+  }
+}
+
+async function syncAuthBrandFromApi() {
+  try {
+    const response = await fetch(`${INVENTORY_API_URL}?mode=company`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store"
+    });
+    const data = await response.json();
+    if (!data?.ok || !data.profile) return;
+
+    const profile = {
+      ...getStoredPharmacyProfile(),
+      ...data.profile
+    };
+    localStorage.setItem(PHARMACY_PROFILE_STORAGE_KEY, JSON.stringify(profile));
+    applyAuthBrand(profile);
+  } catch {
+    // Si el backend no responde, dejamos el perfil local o el logo por defecto.
+  }
+}
 
 function ensureAuthFeedbackUi() {
   if (document.getElementById("appFeedbackModal")) return;
@@ -48,15 +97,6 @@ function getStoredSession() {
   } catch {
     return null;
   }
-}
-
-function normalizeLoginValue(value) {
-  return String(value || "").trim().toLowerCase();
-}
-
-function authenticateLocally(username, password) {
-  const normalizedUsername = normalizeLoginValue(username);
-  return TEMP_AUTH_USERS.find((user) => normalizeLoginValue(user.username) === normalizedUsername && user.password === String(password || "").trim()) || null;
 }
 
 async function authenticateWithApi(username, password) {
@@ -140,6 +180,8 @@ function setSubmitting(isSubmitting) {
 
 function setupLoginPage() {
   ensureAuthFeedbackUi();
+  applyAuthBrand(getStoredPharmacyProfile());
+  syncAuthBrandFromApi();
   const existingSession = getStoredSession();
   if (existingSession?.user) {
     window.location.href = "dashboard.html";
@@ -167,20 +209,13 @@ function setupLoginPage() {
     const password = passwordInput?.value || "";
 
     try {
-      let user;
-      try {
-        user = await authenticateWithApi(username, password);
-      } catch (apiError) {
-        user = authenticateLocally(username, password);
-        if (!user) throw apiError;
-      }
-
+      const user = await authenticateWithApi(username, password);
       saveSession(user);
       setAuthLoadingState(false);
       await showLoginSuccess(user);
       window.location.href = "dashboard.html";
     } catch (error) {
-      showLoginError(error.message || "No fue posible iniciar sesion.");
+      showLoginError(error.message || "No fue posible iniciar sesion con los usuarios de la hoja en linea.");
     } finally {
       setAuthLoadingState(false);
       setSubmitting(false);

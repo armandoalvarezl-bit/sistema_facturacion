@@ -18,28 +18,60 @@
       <nav class="app-nav">
         <a href="dashboard.html"><i class="bi bi-grid-1x2-fill"></i><span>Inicio</span></a>
         <a class="active" href="ventas.html"><i class="bi bi-receipt-cutoff"></i><span>Ventas</span></a>
-        <a href="historico-ventas.html"><i class="bi bi-clock-history"></i><span>Histórico ventas</span></a>
+        <a href="historico-ventas.html"><i class="bi bi-clock-history"></i><span>Historico ventas</span></a>
+        <a href="retiros-caja.html"><i class="bi bi-cash-coin"></i><span>Retiros de caja</span></a>
         <a href="cierre-caja.html"><i class="bi bi-cash-stack"></i><span>Cierre de caja</span></a>
         <a href="inventario.html"><i class="bi bi-box-seam"></i><span>Inventario</span></a>
         <a href="clientes.html"><i class="bi bi-people"></i><span>Clientes</span></a>
         <a href="reportes.html"><i class="bi bi-clipboard-data"></i><span>Reportes</span></a>
-        <a href="configuracion.html"><i class="bi bi-gear"></i><span>Configuración</span></a>
+        <a href="soporte.html"><i class="bi bi-life-preserver"></i><span>Soporte</span></a>
+        <a href="configuracion.html"><i class="bi bi-gear"></i><span>Configuracion</span></a>
       </nav>
       <div class="sidebar-session">
-        <span>Sesión activa</span>
+        <span>Sesion activa</span>
         <strong id="sessionUser">Administrador</strong>
+        <small data-session-role-sidebar="true">Rol: Cajero</small>
         <small id="sessionLoginAt">--</small>
       </div>
     </aside>
     <main class="app-main">
       <header class="app-topbar">
-        <div><p class="section-kicker">Ventas</p><h1>Punto de venta</h1></div>
-        <div class="search-box"><i class="bi bi-search"></i><input id="salesSearchInput" type="text" placeholder="Buscar producto"></div>
+        <div class="topbar-main sales-topbar-main">
+          <button class="workspace-menu-toggle" id="salesSidebarToggle" type="button" aria-label="Abrir menu">
+            <i class="bi bi-layout-sidebar-inset"></i>
+          </button>
+          <div>
+            <p class="section-kicker">Ventas</p>
+            <h1>Punto de venta</h1>
+          </div>
+        </div>
+        <div class="sales-topbar-actions">
+          <div class="search-box sales-search-box"><i class="bi bi-search"></i><input id="salesSearchInput" type="text" placeholder="Buscar producto"></div>
+        </div>
       </header>
+      <section class="sales-overview-strip">
+        <article class="sales-overview-card">
+          <span>Estado de caja</span>
+          <strong id="cashDrawerStatus">Caja cerrada</strong>
+          <small id="cashDrawerAlert" class="text-danger" hidden>Las ventas en efectivo superan el tope sugerido de $ 400.000. Realiza retiro o cierre.</small>
+        </article>
+        <article class="sales-overview-card">
+          <span>Cliente actual</span>
+          <strong id="cartClientLabel">Cliente general</strong>
+          <small>Selecciona el cliente antes de cobrar.</small>
+        </article>
+        <article class="sales-overview-card sales-overview-actions">
+          <button class="btn btn-outline-secondary sales-overview-primary-action" id="openCashDrawerTrigger" type="button">Abrir caja</button>
+          <a class="btn btn-brand sales-overview-primary-action" id="goCashClosureButton" href="cierre-caja.html" hidden>
+            <i class="bi bi-cash-stack"></i>
+            <span>Cierre de caja</span>
+          </a>
+        </article>
+      </section>
       <section class="sales-layout">
-        <article class="module-card">
+        <article class="module-card sales-catalog-card">
           <div class="module-head">
-            <div><h2>Productos</h2><p>Selecciona artículos para la venta actual.</p></div>
+            <div><h2>Productos</h2><p>Selecciona articulos para la venta actual.</p></div>
             <div class="pill-row">
               <button class="soft-pill active" data-filter="all" type="button">Todos</button>
               <button class="soft-pill" data-filter="analgesico" type="button">Analgésicos</button>
@@ -60,19 +92,28 @@
             <article class="product-card" data-category="vitamina" data-name="Multivitamínico adulto" data-price="27400"><div class="product-tag">SKU FP-006</div><div class="product-icon"><i class="bi bi-heart"></i></div><h3>Multivitamínico adulto</h3><p>Frasco x 60 cápsulas</p><div class="product-meta"><strong>$ 27.400</strong><span>Stock 16</span></div><button class="btn btn-brand add-to-cart" type="button">Agregar</button></article>
           </div>
         </article>
-        <aside class="module-card sale-cart">
-          <div class="module-head"><div><h2>Venta actual</h2><p id="cartClientLabel">Cliente general</p></div><button class="icon-action" id="clearCart" type="button"><i class="bi bi-trash3"></i></button></div>
+        <aside class="module-card sale-cart sales-cart-card">
+          <div class="module-head"><div><h2>Venta actual</h2><p>Resumen y cobro de la orden.</p></div><button class="icon-action" id="clearCart" type="button"><i class="bi bi-trash3"></i></button></div>
           <div id="cartList" class="cart-list"><div class="empty-state" id="emptyCart"><i class="bi bi-cart3"></i><p>No hay productos agregados.</p></div></div>
-          <div class="totals-box"><div><span>Subtotal</span><strong id="subtotalValue">$ 0</strong></div><div><span>IVA</span><strong id="taxValue">$ 0</strong></div><div class="total-strong"><span>Total</span><strong id="totalValue">$ 0</strong></div></div>
+          <div class="totals-box"><div><span>Subtotal</span><strong id="subtotalValue">$ 0</strong></div><div><span>IVA</span><strong id="taxValue">$ 0</strong></div><div><span>Descuento puntos</span><strong id="loyaltyDiscountValue">$ 0</strong></div><div class="total-strong"><span>Total</span><strong id="totalValue">$ 0</strong></div></div>
+          <div class="list-card">
+            <strong>Puntos del cliente</strong>
+            <span>Disponibles: <strong id="availablePointsValue">0</strong></span>
+            <label class="mt-2" for="redeemPointsInput">Puntos a redimir</label>
+            <input class="form-control mt-2" id="redeemPointsInput" type="number" min="0" step="1" value="0" placeholder="0">
+            <small class="text-muted d-block mt-2">Cada punto redime $ 1 de descuento.</small>
+          </div>
           <div class="payment-grid"><button class="payment-btn active" type="button">Efectivo</button><button class="payment-btn" type="button">Tarjeta</button><button class="payment-btn" type="button">Transferencia</button></div>
           <div class="cash-box" id="cashPanel"><label for="cashReceived">Recibido</label><input class="form-control" id="cashReceived" type="number" min="0" step="100" placeholder="0"><div class="cash-change"><span>Cambio</span><strong id="changeValue">$ 0</strong></div></div>
           <div class="checkout-row"><button class="btn btn-outline-secondary" type="button">Guardar</button><button class="btn btn-brand" id="checkoutSale" type="button">Cobrar</button></div>
-          <div class="module-head mt-4"><div><h2>Acceso rápido</h2><p>Consulta tickets y ventas en una página aparte.</p></div></div>
-          <a class="btn btn-outline-secondary w-100" href="historico-ventas.html">Ir al histórico de ventas</a>
+          <div class="module-head mt-4"><div><h2>Acceso rápido</h2><p>Consulta tickets y ventas en una pagina aparte.</p></div></div>
+          <a class="btn btn-outline-secondary w-100" href="historico-ventas.html">Ir al historico de ventas</a>
+          <a class="btn btn-outline-secondary w-100 mt-2" href="retiros-caja.html">Registrar retiro de caja</a>
         </aside>
       </section>
     </main>
   </div>
+  <div class="sales-sidebar-backdrop" id="salesSidebarBackdrop" hidden></div>
   <div class="ticket-modal" id="ticketModal" hidden>
     <div class="ticket-overlay" id="ticketOverlay"></div>
     <div class="ticket-card">
@@ -81,6 +122,28 @@
       <div class="ticket-actions"><button class="btn btn-outline-secondary" id="downloadTicket" type="button">Descargar ticket</button><button class="btn btn-brand" id="printTicket" type="button">Imprimir</button></div>
     </div>
   </div>
+  <div class="ticket-modal" id="cashOpeningModal" hidden>
+    <div class="ticket-overlay" id="cashOpeningOverlay"></div>
+    <div class="ticket-card">
+      <div class="ticket-head"><h2>Apertura de caja</h2><button class="icon-action" id="closeCashOpeningModal" type="button"><i class="bi bi-x-lg"></i></button></div>
+      <div class="ticket-paper">
+        <div class="stack-list">
+          <div class="list-card"><strong>Inicio de jornada</strong><span>Ingresa la base inicial para habilitar las ventas del día.</span></div>
+        </div>
+        <div class="mt-3">
+          <label for="salesOpeningAmount">Monto inicial</label>
+          <input class="form-control mt-2" id="salesOpeningAmount" type="number" min="0" step="1000" placeholder="0">
+        </div>
+      </div>
+      <div class="ticket-actions">
+        <button class="btn btn-outline-secondary" id="cancelCashOpening" type="button">Cancelar</button>
+        <button class="btn btn-outline-secondary" id="printOpeningTicketModal" type="button" hidden>Imprimir apertura</button>
+        <button class="btn btn-brand" id="confirmOpenCashDrawer" type="button">Confirmar apertura</button>
+      </div>
+    </div>
+  </div>
   <script src="farmapos-data.js"></script>
 </body>
 </html>
+
+

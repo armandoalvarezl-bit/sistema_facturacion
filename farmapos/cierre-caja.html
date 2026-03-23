@@ -18,11 +18,13 @@
       <nav class="app-nav">
         <a href="dashboard.html"><i class="bi bi-grid-1x2-fill"></i><span>Inicio</span></a>
         <a href="ventas.html"><i class="bi bi-receipt-cutoff"></i><span>Ventas</span></a>
-        <a href="historico-ventas.html"><i class="bi bi-clock-history"></i><span>Histórico ventas</span></a>
+        <a href="historico-ventas.html"><i class="bi bi-clock-history"></i><span>Historico ventas</span></a>
+        <a href="retiros-caja.html"><i class="bi bi-cash-coin"></i><span>Retiros de caja</span></a>
         <a class="active" href="cierre-caja.html"><i class="bi bi-cash-stack"></i><span>Cierre de caja</span></a>
         <a href="inventario.html"><i class="bi bi-box-seam"></i><span>Inventario</span></a>
         <a href="clientes.html"><i class="bi bi-people"></i><span>Clientes</span></a>
         <a href="reportes.html"><i class="bi bi-clipboard-data"></i><span>Reportes</span></a>
+        <a href="soporte.html"><i class="bi bi-life-preserver"></i><span>Soporte</span></a>
         <a href="configuracion.html"><i class="bi bi-gear"></i><span>Configuracion</span></a>
       </nav>
       <div class="sidebar-session">
@@ -39,27 +41,29 @@
       <section class="kpi-grid">
         <article class="kpi-card accent"><small>Ventas del dia</small><strong id="closureSalesValue">$ 0</strong><span id="closureDateLabel">--</span></article>
         <article class="kpi-card"><small>Transacciones</small><strong id="closureTransactionsValue">0</strong><span>Ventas registradas hoy</span></article>
-        <article class="kpi-card"><small>Efectivo esperado</small><strong id="closureExpectedValue">$ 0</strong><span>Base + efectivo - retiros</span></article>
+        <article class="kpi-card"><small>Efectivo esperado</small><strong id="closureExpectedValue">$ 0</strong><span>Base + efectivo - retiros reales</span></article>
         <article class="kpi-card"><small>Diferencia</small><strong id="closureDifferenceValue">$ 0</strong><span>Ajuste entre esperado y contado</span></article>
       </section>
 
       <section class="two-col-grid wide-left mt-4">
         <article class="module-card">
           <div class="module-head">
-            <div><h2>Formulario de cierre</h2><p>Registra base, efectivo contado, retiros y observaciones del turno.</p></div>
+            <div><h2>Formulario de cierre</h2><p>Registra base, efectivo contado y observaciones. Los retiros salen de la hoja online.</p></div>
           </div>
           <div class="closure-form-grid">
             <div class="form-field">
               <label for="closureOpeningAmount">Base inicial</label>
-              <input class="form-control" id="closureOpeningAmount" type="number" min="0" step="1000" placeholder="0">
+              <input class="form-control" id="closureOpeningAmount" type="number" min="0" step="1000" placeholder="0" readonly>
+              <small class="text-muted">Este valor viene de la apertura de caja registrada y no se edita aqui.</small>
             </div>
             <div class="form-field">
               <label for="closureCountedCash">Efectivo contado</label>
               <input class="form-control" id="closureCountedCash" type="number" min="0" step="1000" placeholder="0">
             </div>
             <div class="form-field">
-              <label for="closureExpenses">Gastos o retiros</label>
-              <input class="form-control" id="closureExpenses" type="number" min="0" step="1000" placeholder="0">
+              <label for="closureExpenses">Ajuste manual</label>
+              <input class="form-control" id="closureExpenses" type="number" min="0" max="450000" step="1000" placeholder="0" value="0">
+              <small class="text-muted">Permite descontar gastos o ajustes del turno. Tope maximo: $450.000.</small>
             </div>
             <div class="form-field">
               <label for="closureObservations">Observaciones</label>
@@ -71,11 +75,14 @@
             <div class="list-card"><strong>Efectivo</strong><span id="closureCashSales">$ 0</span></div>
             <div class="list-card"><strong>Tarjeta</strong><span id="closureCardSales">$ 0</span></div>
             <div class="list-card"><strong>Transferencia</strong><span id="closureTransferSales">$ 0</span></div>
+            <div class="list-card"><strong>Retiros autorizados</strong><span id="closureWithdrawalsValue">$ 0</span></div>
+            <div class="list-card"><strong>Ajuste manual</strong><span id="closureExtraExpensesValue">$ 0</span></div>
             <div class="list-card"><strong>Unidades</strong><span id="closureUnitsValue">0</span></div>
           </div>
 
           <div class="report-print-actions">
             <button class="btn btn-outline-secondary" id="downloadCashClosure" type="button">Descargar cierre</button>
+            <button class="btn btn-outline-secondary" id="cancelCashClosureEdit" type="button" hidden>Cancelar edicion</button>
             <button class="btn btn-outline-secondary" id="saveCashClosure" type="button">Guardar cierre</button>
             <button class="btn btn-brand" id="printCashClosure" type="button">Imprimir cierre</button>
           </div>
@@ -102,3 +109,4 @@
   <script src="farmapos-data.js"></script>
 </body>
 </html>
+
