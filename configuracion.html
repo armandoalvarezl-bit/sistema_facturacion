@@ -37,7 +37,7 @@
       <header class="app-topbar"><div><p class="section-kicker">Configuracion</p><h1>Herramientas del sistema</h1></div></header>
       <section class="two-col-grid">
         <article class="module-card settings-profile-card">
-          <div class="module-head"><div><h2>Datos de la farmacia</h2><p>Guarda la información principal del negocio en este equipo.</p></div></div>
+          <div class="module-head"><div><h2>Datos de la farmacia</h2><p>Guarda la información principal del negocio en MySQL/MariaDB.</p></div></div>
           <form id="pharmacyProfileForm" class="settings-form-stack">
             <div class="settings-form-grid">
               <label class="settings-field wide"><span>Nombre comercial</span><input id="pharmacyName" type="text" placeholder="Farmacia Central" maxlength="120"></label>
@@ -71,18 +71,18 @@
           </form>
         </article>
         <article class="module-card">
-          <div class="module-head"><div><h2>Acciones rápidas</h2><p>Operaciones del entorno local.</p></div></div>
+          <div class="module-head"><div><h2>Acciones rápidas</h2><p>Operaciones del entorno actual.</p></div></div>
           <div class="settings-grid">
             <button class="settings-tile" id="printLastTicket" type="button"><i class="bi bi-printer"></i><strong>Último ticket</strong><span>Abre el comprobante más reciente.</span></button>
             <button class="settings-tile" id="exportData" type="button"><i class="bi bi-download"></i><strong>Exportar datos</strong><span>Descarga ventas, clientes e inventario.</span></button>
-            <button class="settings-tile danger" id="resetData" type="button"><i class="bi bi-arrow-counterclockwise"></i><strong>Restablecer demo</strong><span>Borra los datos guardados localmente.</span></button>
+            <button class="settings-tile danger" id="resetData" type="button"><i class="bi bi-arrow-counterclockwise"></i><strong>Restablecer demo</strong><span>Limpia los datos almacenados en este equipo.</span></button>
           </div>
         </article>
         <article class="module-card">
           <div class="module-head"><div><h2>Estado del entorno</h2><p>Parámetros de esta caja.</p></div></div>
           <div class="stack-list">
             <div class="status-row"><span>Caja activa</span><strong>Principal</strong></div>
-            <div class="status-row"><span>Persistencia</span><strong>Navegador local + Apps Script</strong></div>
+            <div class="status-row"><span>Persistencia</span><strong>MySQL/MariaDB + cache local</strong></div>
             <div class="status-row"><span>Método por defecto</span><strong id="settingsPaymentMethod">Efectivo</strong></div>
             <div class="status-row"><span>Último ticket</span><strong id="settingsLastTicket">Sin ventas</strong></div>
             <div class="status-row"><span>Estado inventario</span><strong id="inventorySyncStatus">Pendiente</strong></div>

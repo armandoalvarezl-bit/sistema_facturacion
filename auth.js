@@ -1,6 +1,7 @@
 const SESSION_STORAGE_KEY = "farmapos_session";
 const PHARMACY_PROFILE_STORAGE_KEY = "farmapos_pharmacy_profile";
 const INVENTORY_API_URL = "https://script.google.com/macros/s/AKfycbzNbrjsE-pKwbSIixUUc9-d1nXwExmCgB7j_rzkW7pPOyVB9rszac3RrEIubV_cXOP9/exec";
+const desktopDb = window.farmaposDesktop?.db || null;
 
 function getStoredPharmacyProfile() {
   try {
@@ -35,6 +36,19 @@ function applyAuthBrand(profile) {
 }
 
 async function syncAuthBrandFromApi() {
+  if (desktopDb) {
+    try {
+      const profile = await desktopDb.bootstrap();
+      if (profile?.profile) {
+        localStorage.setItem(PHARMACY_PROFILE_STORAGE_KEY, JSON.stringify(profile.profile));
+        applyAuthBrand(profile.profile);
+        return;
+      }
+    } catch {
+      // Si falla SQL, intentamos el flujo anterior.
+    }
+  }
+
   try {
     const response = await fetch(`${INVENTORY_API_URL}?mode=company`, {
       method: "GET",
@@ -100,6 +114,15 @@ function getStoredSession() {
 }
 
 async function authenticateWithApi(username, password) {
+  if (desktopDb) {
+    const user = await desktopDb.authenticate({ username, password });
+    return {
+      username: String(user.username || username).trim(),
+      name: String(user.name || username).trim(),
+      role: String(user.role || "user").trim().toLowerCase()
+    };
+  }
+
   const response = await fetch(INVENTORY_API_URL, {
     method: "POST",
     headers: {
@@ -209,6 +232,13 @@ function setupLoginPage() {
     const password = passwordInput?.value || "";
 
     try {
+      if (desktopDb) {
+        const status = await desktopDb.status();
+        if (!status?.ok) {
+          throw new Error(status?.error || "No fue posible conectarse a MySQL/MariaDB.")
+        }
+      }
+
       const user = await authenticateWithApi(username, password);
       saveSession(user);
       setAuthLoadingState(false);

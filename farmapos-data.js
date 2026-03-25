@@ -16,6 +16,7 @@ const LOYALTY_POINTS_PER_COP = 1000;
 const CASH_WITHDRAWAL_WARNING_LIMIT = 400000;
 const LOYALTY_REDEMPTION_VALUE_PER_POINT = 1;
 const INVENTORY_API_URL = "https://script.google.com/macros/s/AKfycbzXSRy1O2I0968FD7AmwnERMhFaLpPYITiigLOj2LdUx2Ny_EI99qAPMdKXCYz_5QW_/exec";
+const desktopDb = window.farmaposDesktop?.db || null;
 const uiFeedbackState = {
   dialogResolver: null,
   loadingCount: 0
@@ -783,6 +784,51 @@ function renderSessionInfo() {
   });
 }
 
+function isDesktopDbEnabled() {
+  return Boolean(desktopDb);
+}
+
+async function syncDesktopBootstrapState() {
+  if (!isDesktopDbEnabled()) return false;
+
+  try {
+    const bootstrap = await desktopDb.bootstrap();
+    if (!bootstrap) return false;
+
+    if (Array.isArray(bootstrap.inventory)) {
+      applyRemoteInventoryState(bootstrap.inventory, new Date().toISOString());
+    }
+
+    if (Array.isArray(bootstrap.clients)) {
+      state.clients = bootstrap.clients.map(normalizeClientRecord);
+      state.selectedClientId = state.clients[0]?.id || "";
+      saveData();
+    }
+
+    if (Array.isArray(bootstrap.sales)) {
+      applyRemoteSalesState(bootstrap.sales);
+    }
+
+    if (bootstrap.profile) {
+      applyRemotePharmacyProfile(bootstrap.profile);
+    }
+
+    if (Array.isArray(bootstrap.withdrawals)) {
+      applyRemoteCashWithdrawalsState(bootstrap.withdrawals);
+    }
+
+    if (Array.isArray(bootstrap.closures)) {
+      applyRemoteCashClosuresState(bootstrap.closures);
+    }
+
+    rerenderCurrentPage();
+    return true;
+  } catch (error) {
+    console.error("No fue posible sincronizar desde MySQL/MariaDB:", error);
+    return false;
+  }
+}
+
 function getBrandLogoSrc() {
   const profile = normalizePharmacyProfile(state.pharmacyProfile);
   return profile.logoUrl || "assets/logo/logo-farmapos.png";
@@ -1338,13 +1384,57 @@ function renderSalesReportPreview() {
   preview.innerHTML = buildSalesReportHtml(state.reportPeriod);
 }
 
-function openPrintableDocument(title, bodyHtml) {
-  const printWindow = window.open("", "_blank", "width=900,height=900");
-  if (!printWindow) {
-    showInfoDialog("El navegador bloqueo la ventana de impresion.", { title: "Impresion bloqueada", variant: "warn" });
+function printHtmlDocument(documentHtml, blockedMessage) {
+  if (window.farmaposDesktop?.isDesktop) {
+    const iframe = document.createElement("iframe");
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.style.position = "fixed";
+    iframe.style.width = "1px";
+    iframe.style.height = "1px";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.opacity = "0";
+    iframe.style.pointerEvents = "none";
+    iframe.style.border = "0";
+
+    document.body.appendChild(iframe);
+
+    const frameDocument = iframe.contentDocument;
+    const frameWindow = iframe.contentWindow;
+    if (!frameDocument || !frameWindow) {
+      iframe.remove();
+      showInfoDialog(blockedMessage, { title: "Impresion bloqueada", variant: "warn" });
+      return;
+    }
+
+    frameDocument.open();
+    frameDocument.write(documentHtml);
+    frameDocument.close();
+
+    frameWindow.addEventListener("afterprint", () => {
+      window.setTimeout(() => iframe.remove(), 150);
+    }, { once: true });
+
+    window.setTimeout(() => {
+      frameWindow.focus();
+      frameWindow.print();
+      window.setTimeout(() => iframe.remove(), 1500);
+    }, 150);
     return;
   }
 
+  const printWindow = window.open("", "_blank", "width=900,height=900");
+  if (!printWindow) {
+    showInfoDialog(blockedMessage, { title: "Impresion bloqueada", variant: "warn" });
+    return;
+  }
+
+  printWindow.document.open();
+  printWindow.document.write(documentHtml);
+  printWindow.document.close();
+}
+
+function openPrintableDocument(title, bodyHtml) {
   const documentHtml = `
     <!DOCTYPE html>
     <html lang="es">
@@ -1421,9 +1511,7 @@ function openPrintableDocument(title, bodyHtml) {
     </html>
   `;
 
-  printWindow.document.open();
-  printWindow.document.write(documentHtml);
-  printWindow.document.close();
+  printHtmlDocument(documentHtml, "El navegador bloqueo la ventana de impresion.");
 }
 
 function printSalesReport() {
@@ -1788,8 +1876,8 @@ function bindCashWithdrawalEvents() {
       ), {
         title: isEditing ? "Actualizando retiro" : "Registrando retiro",
         message: isEditing
-          ? "Validando supervisor y actualizando en Google Sheets..."
-          : "Validando supervisor y guardando en Google Sheets..."
+          ? (isDesktopDbEnabled() ? "Validando supervisor y actualizando en MySQL/MariaDB..." : "Validando supervisor y actualizando en Google Sheets...")
+          : (isDesktopDbEnabled() ? "Validando supervisor y guardando en MySQL/MariaDB..." : "Validando supervisor y guardando en Google Sheets...")
       });
 
       resetWithdrawalForm();
@@ -2162,7 +2250,7 @@ function readInventoryFormData() {
 function applyRemoteInventoryState(items, updatedAt = null) {
   state.inventory = items.map(normalizeInventoryItem).filter((entry) => entry.name);
   state.inventorySyncMeta = {
-    source: INVENTORY_API_URL,
+    source: isDesktopDbEnabled() ? "MySQL/MariaDB" : INVENTORY_API_URL,
     lastSyncAt: new Date().toISOString(),
     updatedAt,
     total: state.inventory.length,
@@ -2531,6 +2619,12 @@ function mapCsvRowToInventoryItem(row, index) {
 }
 
 async function bulkUpsertInventoryItemsToApi(items) {
+  if (isDesktopDbEnabled()) {
+    const result = await desktopDb.bulkUpsertInventoryItems(items);
+    applyRemoteInventoryState(result.items || [], new Date().toISOString());
+    return result.summary || { processed: items.length, created: items.length, updated: 0 };
+  }
+
   const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
     method: "POST",
     headers: {
@@ -2563,6 +2657,12 @@ async function importInventoryFromCsvFile(file) {
 }
 
 async function saveInventoryItemToApi(item) {
+  if (isDesktopDbEnabled()) {
+    const items = await desktopDb.saveInventoryItem(item);
+    applyRemoteInventoryState(items || [], new Date().toISOString());
+    return;
+  }
+
   const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
     method: "POST",
     headers: {
@@ -2581,6 +2681,12 @@ async function saveInventoryItemToApi(item) {
 }
 
 async function decrementInventoryStockInApi(items) {
+  if (isDesktopDbEnabled()) {
+    const nextItems = await desktopDb.decrementInventoryStock(items);
+    applyRemoteInventoryState(nextItems || [], new Date().toISOString());
+    return;
+  }
+
   const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
     method: "POST",
     headers: {
@@ -2603,6 +2709,21 @@ async function decrementInventoryStockInApi(items) {
 }
 
 async function syncSalesFromApi() {
+  if (isDesktopDbEnabled()) {
+    try {
+      const bootstrap = await desktopDb.bootstrap();
+      applyRemoteSalesState(Array.isArray(bootstrap?.sales) ? bootstrap.sales : []);
+      if (Array.isArray(bootstrap?.clients)) {
+        state.clients = bootstrap.clients.map(normalizeClientRecord);
+        state.selectedClientId = state.clients[0]?.id || state.selectedClientId;
+        saveData();
+      }
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
   if (!INVENTORY_API_URL) return false;
 
   try {
@@ -2625,6 +2746,17 @@ async function syncSalesFromApi() {
 }
 
 async function registerSaleInApi(sale) {
+  if (isDesktopDbEnabled()) {
+    const data = await desktopDb.registerSale(sale);
+    applyRemoteSalesState(Array.isArray(data?.sales) ? data.sales : []);
+    const bootstrap = await desktopDb.bootstrap();
+    if (Array.isArray(bootstrap?.clients)) {
+      state.clients = bootstrap.clients.map(normalizeClientRecord);
+      saveData();
+    }
+    return normalizeSaleRecord(data?.sale, 0);
+  }
+
   const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
     method: "POST",
     headers: {
@@ -2646,6 +2778,18 @@ async function registerSaleInApi(sale) {
 }
 
 async function syncPharmacyProfileFromApi() {
+  if (isDesktopDbEnabled()) {
+    try {
+      const bootstrap = await desktopDb.bootstrap();
+      if (bootstrap?.profile) {
+        applyRemotePharmacyProfile(bootstrap.profile);
+      }
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
   if (!INVENTORY_API_URL) return false;
 
   try {
@@ -2668,6 +2812,13 @@ async function syncPharmacyProfileFromApi() {
 }
 
 async function savePharmacyProfileToApi(profile) {
+  if (isDesktopDbEnabled()) {
+    const savedProfile = await desktopDb.saveCompanyProfile(profile);
+    const normalizedProfile = normalizePharmacyProfile(savedProfile);
+    applyRemotePharmacyProfile(normalizedProfile);
+    return normalizedProfile;
+  }
+
   const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
     method: "POST",
     headers: {
@@ -2690,6 +2841,16 @@ async function savePharmacyProfileToApi(profile) {
 }
 
 async function syncCashWithdrawalsFromApi() {
+  if (isDesktopDbEnabled()) {
+    try {
+      const bootstrap = await desktopDb.bootstrap();
+      applyRemoteCashWithdrawalsState(Array.isArray(bootstrap?.withdrawals) ? bootstrap.withdrawals : []);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
   if (!INVENTORY_API_URL) return false;
 
   try {
@@ -2712,6 +2873,17 @@ async function syncCashWithdrawalsFromApi() {
 }
 
 async function registerCashWithdrawalInApi(withdrawal, supervisorUsername, supervisorPassword) {
+  if (isDesktopDbEnabled()) {
+    const data = await desktopDb.registerCashWithdrawal({
+      ...withdrawal,
+      supervisorUsername,
+      supervisorPassword,
+      supervisorName: withdrawal.supervisorName || supervisorUsername
+    });
+    applyRemoteCashWithdrawalsState(Array.isArray(data?.withdrawals) ? data.withdrawals : []);
+    return normalizeCashWithdrawalRecord(data?.withdrawal, 0);
+  }
+
   const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
     method: "POST",
     headers: {
@@ -2735,6 +2907,17 @@ async function registerCashWithdrawalInApi(withdrawal, supervisorUsername, super
 }
 
 async function updateCashWithdrawalInApi(withdrawal, supervisorUsername, supervisorPassword) {
+  if (isDesktopDbEnabled()) {
+    const data = await desktopDb.updateCashWithdrawal({
+      ...withdrawal,
+      supervisorUsername,
+      supervisorPassword,
+      supervisorName: withdrawal.supervisorName || supervisorUsername
+    });
+    applyRemoteCashWithdrawalsState(Array.isArray(data?.withdrawals) ? data.withdrawals : []);
+    return normalizeCashWithdrawalRecord(data?.withdrawal, 0);
+  }
+
   const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
     method: "POST",
     headers: {
@@ -2758,6 +2941,12 @@ async function updateCashWithdrawalInApi(withdrawal, supervisorUsername, supervi
 }
 
 async function deleteCashWithdrawalInApi(withdrawalId) {
+  if (isDesktopDbEnabled()) {
+    const data = await desktopDb.deleteCashWithdrawal(withdrawalId);
+    applyRemoteCashWithdrawalsState(Array.isArray(data?.withdrawals) ? data.withdrawals : []);
+    return normalizeCashWithdrawalRecord(data?.withdrawal, 0);
+  }
+
   const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
     method: "POST",
     headers: {
@@ -2779,6 +2968,16 @@ async function deleteCashWithdrawalInApi(withdrawalId) {
 }
 
 async function syncCashClosuresFromApi() {
+  if (isDesktopDbEnabled()) {
+    try {
+      const bootstrap = await desktopDb.bootstrap();
+      applyRemoteCashClosuresState(Array.isArray(bootstrap?.closures) ? bootstrap.closures : []);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
   if (!INVENTORY_API_URL) return false;
 
   try {
@@ -2801,6 +3000,20 @@ async function syncCashClosuresFromApi() {
 }
 
 async function registerCashClosureInApi(closure) {
+  if (isDesktopDbEnabled()) {
+    const data = await desktopDb.registerCashClosure(closure);
+    applyRemoteCashClosuresState(Array.isArray(data?.closures) ? data.closures : []);
+    state.cashClosureDraft = {
+      ...getDefaultCashClosureDraft(),
+      openingAmount: 0,
+      countedCash: 0,
+      expenses: 0,
+      observations: ""
+    };
+    saveCashClosureDraft();
+    return normalizeCashClosureRecord(data?.closure, 0);
+  }
+
   const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
     method: "POST",
     headers: {
@@ -2830,6 +3043,13 @@ async function registerCashClosureInApi(closure) {
 }
 
 async function updateCashClosureInApi(closure) {
+  if (isDesktopDbEnabled()) {
+    const data = await desktopDb.updateCashClosure(closure);
+    applyRemoteCashClosuresState(Array.isArray(data?.closures) ? data.closures : []);
+    stopEditingCashClosure();
+    return normalizeCashClosureRecord(data?.closure, 0);
+  }
+
   const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
     method: "POST",
     headers: {
@@ -2852,6 +3072,15 @@ async function updateCashClosureInApi(closure) {
 }
 
 async function deleteCashClosureInApi(closureId) {
+  if (isDesktopDbEnabled()) {
+    const data = await desktopDb.deleteCashClosure(closureId);
+    applyRemoteCashClosuresState(Array.isArray(data?.closures) ? data.closures : []);
+    if (state.editingCashClosureId === closureId) {
+      stopEditingCashClosure();
+    }
+    return normalizeCashClosureRecord(data?.closure, 0);
+  }
+
   const data = await fetchJsonWithTimeout(INVENTORY_API_URL, {
     method: "POST",
     headers: {
@@ -3104,7 +3333,7 @@ function renderSettings() {
   setText("settingsPaymentMethod", "Efectivo");
   const activeSales = getActiveSales();
   setText("settingsLastTicket", activeSales.length ? activeSales[activeSales.length - 1].ticketNumber : "Sin ventas");
-  setText("inventorySourceUrl", INVENTORY_API_URL);
+  setText("inventorySourceUrl", isDesktopDbEnabled() ? "MySQL/MariaDB" : INVENTORY_API_URL);
   setText("inventorySyncStatus", state.inventorySyncMeta.status || "Pendiente");
   setText("inventorySyncAt", state.inventorySyncMeta.lastSyncAt ? formatSessionDateTime(state.inventorySyncMeta.lastSyncAt) : "Sin sincronizar");
 }
@@ -3521,12 +3750,6 @@ function closeTicket() {
 function printCurrentTicket() {
   if (!state.lastTicketHtml) return;
 
-  const printWindow = window.open("", "_blank", "width=420,height=760");
-  if (!printWindow) {
-    showInfoDialog("El navegador bloqueo la ventana de impresion. Permite ventanas emergentes e intentalo de nuevo.", { title: "Impresion bloqueada", variant: "warn" });
-    return;
-  }
-
   const printDocument = `
     <!DOCTYPE html>
     <html lang="es">
@@ -3764,9 +3987,7 @@ function printCurrentTicket() {
     </html>
   `;
 
-  printWindow.document.open();
-  printWindow.document.write(printDocument);
-  printWindow.document.close();
+  printHtmlDocument(printDocument, "El navegador bloqueo la ventana de impresion. Permite ventanas emergentes e intentalo de nuevo.");
 }
 
 function downloadTicketHtml(ticketHtml, filename = "ticket-farmapos.html") {
@@ -4091,7 +4312,7 @@ function bindSalesHistoryEvents() {
 }
 
 function bindClientsEvents() {
-  document.getElementById("clientForm")?.addEventListener("submit", (event) => {
+  document.getElementById("clientForm")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const name = document.getElementById("clientName").value.trim();
     const documentId = document.getElementById("clientDoc").value.trim();
@@ -4099,7 +4320,21 @@ function bindClientsEvents() {
     if (!name || !documentId) return;
 
     const newClient = normalizeClientRecord({ id: crypto.randomUUID(), name, document: documentId, phone, purchases: 0, points: 0, totalSpent: 0 });
-    state.clients.push(newClient);
+    if (isDesktopDbEnabled()) {
+      try {
+        const clients = await desktopDb.saveClient(newClient);
+        state.clients = Array.isArray(clients) ? clients.map(normalizeClientRecord) : [...state.clients, newClient];
+      } catch (error) {
+        showInfoDialog(error.message || "No fue posible guardar el cliente en MySQL.", {
+          title: "Error de base de datos",
+          variant: "danger"
+        });
+        return;
+      }
+    } else {
+      state.clients.push(newClient);
+    }
+
     state.selectedClientId = newClient.id;
     saveData();
     renderClients();
@@ -4170,7 +4405,9 @@ function bindSettingsEvents() {
 
     setLoadingState(true, {
       title: "Guardando configuración",
-      message: "Actualizando los datos de la farmacia en Google Sheets..."
+      message: isDesktopDbEnabled()
+        ? "Actualizando los datos de la farmacia en MySQL/MariaDB..."
+        : "Actualizando los datos de la farmacia en Google Sheets..."
     });
 
     let dialogMessage = "";
@@ -4178,7 +4415,9 @@ function bindSettingsEvents() {
 
     try {
       await savePharmacyProfileToApi(profile);
-      dialogMessage = "Los datos de la farmacia quedaron guardados en este equipo y en la hoja enlazada.";
+      dialogMessage = isDesktopDbEnabled()
+        ? "Los datos de la farmacia quedaron guardados correctamente en MySQL/MariaDB."
+        : "Los datos de la farmacia quedaron guardados en este equipo y en la hoja enlazada.";
       dialogOptions = {
         title: "Configuración guardada",
         variant: "success"
@@ -4238,7 +4477,7 @@ function bindSettingsEvents() {
 
   document.getElementById("resetData")?.addEventListener("click", async () => {
     const confirmed = await showConfirmDialog("Esto borrara ventas, clientes e inventario guardados en este navegador. ¿Deseas continuar?", {
-      title: "Restablecer datos locales",
+      title: "Limpiar cache local",
       confirmText: "Si, borrar",
       cancelText: "Cancelar",
       variant: "danger"
@@ -4250,6 +4489,29 @@ function bindSettingsEvents() {
 }
 
 async function syncInventoryFromApi() {
+  if (isDesktopDbEnabled()) {
+    try {
+      const bootstrap = await desktopDb.bootstrap();
+      applyRemoteInventoryState(Array.isArray(bootstrap?.inventory) ? bootstrap.inventory : [], new Date().toISOString());
+      if (Array.isArray(bootstrap?.clients)) {
+        state.clients = bootstrap.clients.map(normalizeClientRecord);
+        state.selectedClientId = state.clients[0]?.id || state.selectedClientId;
+        saveData();
+      }
+      return true;
+    } catch (error) {
+      state.inventorySyncMeta = {
+        ...state.inventorySyncMeta,
+        source: "MySQL/MariaDB",
+        lastSyncAt: state.inventorySyncMeta.lastSyncAt || null,
+        status: `Error de sincronizacion: ${error.message}`
+      };
+      saveSyncMeta(state.inventorySyncMeta);
+      renderSettings();
+      return false;
+    }
+  }
+
   if (!INVENTORY_API_URL) return false;
 
   try {
@@ -4350,11 +4612,14 @@ function getCashDrawerStatusLabel() {
 }
 
 initializePage();
-syncInventoryFromApi();
-syncSalesFromApi();
-syncPharmacyProfileFromApi();
-syncCashWithdrawalsFromApi();
-syncCashClosuresFromApi();
+syncDesktopBootstrapState().then((synced) => {
+  if (synced) return;
+  syncInventoryFromApi();
+  syncSalesFromApi();
+  syncPharmacyProfileFromApi();
+  syncCashWithdrawalsFromApi();
+  syncCashClosuresFromApi();
+});
 
 
 
